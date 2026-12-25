@@ -4,6 +4,7 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded'
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded'
 import FavoriteRoundedIcon from '@mui/icons-material/FavoriteRounded'
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import type { Track } from '../../../shared/types'
 import { CoverArt } from './CoverArt'
 import { usePlayer } from '../state/PlayerContext'
@@ -13,9 +14,13 @@ import { getTonal } from '../theme'
 interface TrackRowProps {
   track: Track
   index: number
+  /** File de lecture à utiliser au clic (sinon toute la bibliothèque). */
+  queue?: string[]
+  /** Affiche une action « Retirer de la playlist » à la place du cœur. */
+  onRemove?: () => void
 }
 
-export function TrackRow({ track, index }: TrackRowProps): React.JSX.Element {
+export function TrackRow({ track, index, queue, onRemove }: TrackRowProps): React.JSX.Element {
   const { currentTrack, isPlaying, playTrack, isFavorite, toggleFavorite } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
@@ -24,7 +29,7 @@ export function TrackRow({ track, index }: TrackRowProps): React.JSX.Element {
   const favorite = isFavorite(track.id)
 
   const activate = (): void => {
-    playTrack(track.id)
+    playTrack(track.id, queue)
   }
 
   return (
@@ -153,20 +158,36 @@ export function TrackRow({ track, index }: TrackRowProps): React.JSX.Element {
         </Box>
       </Box>
 
-      <Tooltip title={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}>
-        <IconButton
-          size="small"
-          aria-label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
-          aria-pressed={favorite}
-          onClick={() => toggleFavorite(track.id)}
-          sx={{
-            color: favorite ? t.primary : t.textVariant,
-            '&:hover': { bgcolor: alpha(t.text, 0.08), color: favorite ? t.primary : t.text }
-          }}
-        >
-          {favorite ? <FavoriteRoundedIcon fontSize="small" /> : <FavoriteBorderRoundedIcon fontSize="small" />}
-        </IconButton>
-      </Tooltip>
+      {onRemove ? (
+        <Tooltip title="Retirer de la playlist">
+          <IconButton
+            size="small"
+            aria-label={`Retirer ${track.title} de la playlist`}
+            onClick={onRemove}
+            sx={{
+              color: t.textVariant,
+              '&:hover': { bgcolor: alpha(t.text, 0.08), color: t.text }
+            }}
+          >
+            <DeleteOutlineRoundedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      ) : (
+        <Tooltip title={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}>
+          <IconButton
+            size="small"
+            aria-label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+            aria-pressed={favorite}
+            onClick={() => toggleFavorite(track.id)}
+            sx={{
+              color: favorite ? t.primary : t.textVariant,
+              '&:hover': { bgcolor: alpha(t.text, 0.08), color: favorite ? t.primary : t.text }
+            }}
+          >
+            {favorite ? <FavoriteRoundedIcon fontSize="small" /> : <FavoriteBorderRoundedIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+      )}
     </Box>
   )
 }

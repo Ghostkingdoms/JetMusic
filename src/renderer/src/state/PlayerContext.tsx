@@ -8,10 +8,10 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import type { AddResult, RepeatMode, ThemeMode, Track } from '../../../shared/types'
+import type { AddResult, Playlist, RepeatMode, ThemeMode, Track } from '../../../shared/types'
 import { audioUrl, coverUrl, shuffleArray } from '../lib/format'
 
-export type View = 'now' | 'library' | 'favorites'
+export type View = 'now' | 'library' | 'favorites' | 'playlists'
 export type ToastSeverity = 'success' | 'info' | 'error'
 
 export interface ToastMessage {
@@ -39,8 +39,10 @@ interface PlayerContextValue {
   shuffle: boolean
   repeat: RepeatMode
   togglePlay: () => void
-  playTrack: (id: string) => void
-  playFromStart: (track: Track) => void
+  /** Lit un morceau ; `queue` permet de limiter la file (playlist, favoris, recherche…). */
+  playTrack: (id: string, queue?: string[]) => void
+  /** Relance un morceau depuis le début avec une file optionnelle. */
+  playFromStart: (track: Track, queue?: string[]) => void
   next: () => void
   previous: () => void
   seek: (time: number) => void
@@ -53,6 +55,16 @@ interface PlayerContextValue {
   favorites: string[]
   isFavorite: (id: string) => boolean
   toggleFavorite: (id: string) => void
+
+  // Playlists
+  playlists: Playlist[]
+  activePlaylistId: string | null
+  createPlaylist: (name: string, trackIds?: string[]) => string | null
+  renamePlaylist: (id: string, name: string) => boolean
+  deletePlaylist: (id: string) => void
+  addTracksToPlaylist: (playlistId: string, trackIds: string[]) => number
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) => void
+  openPlaylist: (id: string | null) => void
 
   // Interface
   view: View
@@ -73,6 +85,7 @@ interface StoredState {
   theme?: ThemeMode
   currentId?: string | null
   position?: number
+  playlists?: Playlist[]
 }
 
 const STORAGE_KEY = 'jetmusic:state:v1'
@@ -93,6 +106,44 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+function sanitizePlaylists(value: unknown): Playlist[] {
+  if (!Array.isArray(value)) return []
+  const seenIds = new Set<string>()
+  const result: Playlist[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const candidate = item as Partial<Playlist>
+    if (typeof candidate.id !== 'string' || typeof candidate.name !== 'string') continue
+    const name = candidate.name.trim().slice(0, 80)
+    if (!candidate.id || !name || seenIds.has(candidate.id)) continue
+    seenIds.add(candidate.id)
+    const trackIds = Array.isArray(candidate.trackIds)
+      ? [...new Set(candidate.trackIds.filter((id): id is string => typeof id === 'string'))]
+      : []
+    result.push({
+      id: candidate.id,
+      name,
+      trackIds,
+      createdAt:
+        typeof candidate.createdAt === 'number' && Number.isFinite(candidate.createdAt)
+          ? candidate.createdAt
+          : Date.now()
+    })
+  }
+  return result
+}
+
+function makePlaylistId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `pl_${crypto.randomUUID()}`
+    }
+  } catch {
+    // crypto.randomUUID indisponible : repli ci-dessous.
+  }
+  return `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+}
+
 const PlayerContext = createContext<PlayerContextValue | null>(null)
 
 export function PlayerProvider({ children }: { children: ReactNode }): React.JSX.Element {
@@ -111,6 +162,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     Array.isArray(initial.favorites) ? initial.favorites.filter((id) => typeof id === 'string') : []
   )
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => (initial.theme === 'light' ? 'light' : 'dark'))
+  const [playlists, setPlaylists] = useState<Playlist[]>(() => sanitizePlaylists(initial.playlists))
 
   // --- Bibliothèque ---
   const [tracks, setTracks] = useState<Track[]>([])
@@ -125,7 +177,8 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   const [duration, setDuration] = useState(0)
 
   // --- Interface ---
-  const [view, setView] = useState<View>('now')
+  const [view, setViewState] = useState<View>('now')
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null)
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const toastIdRef = useRef(0)
 
@@ -139,6 +192,8 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   const repeatRef = useRef(repeat)
   const durationRef = useRef(duration)
   const pendingSeekRef = useRef<number | null>(null)
+  /** File de lecture explicite (playlist, favoris, recherche) ; null = toute la bibliothèque. */
+  const queueRef = useRef<string[] | null>(null)
   const shuffleQueueRef = useRef<string[]>([])
   const persistRef = useRef<() => void>(() => undefined)
   const hydratedRef = useRef(false)
@@ -162,6 +217,18 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   }, [])
 
   const dismissToast = useCallback(() => setToast(null), [])
+
+  /** Identifiants de la file active (file explicite filtrée, sinon toute la bibliothèque). */
+  const getQueueIds = useCallback((): string[] => {
+    const list = tracksRef.current
+    const explicit = queueRef.current
+    if (explicit) {
+      const known = new Set(list.map((track) => track.id))
+      const filtered = explicit.filter((id) => known.has(id))
+      if (filtered.length > 0) return filtered
+    }
+    return list.map((track) => track.id)
+  }, [])
 
   // --- Chargement d'une piste dans l'élément audio ---
   const loadTrack = useCallback((track: Track, autoplay: boolean, startAt = 0) => {
@@ -187,7 +254,11 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     if (!audio) return
     if (!currentIdRef.current) {
       const first = tracksRef.current[0]
-      if (first) loadTrack(first, true)
+      if (first) {
+        queueRef.current = null
+        shuffleQueueRef.current = []
+        loadTrack(first, true)
+      }
       return
     }
     if (audio.paused) {
@@ -200,7 +271,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   }, [loadTrack])
 
   const playTrack = useCallback(
-    (id: string) => {
+    (id: string, queue?: string[]) => {
       const audio = audioRef.current
       if (!audio) return
       if (currentIdRef.current === id) {
@@ -215,6 +286,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
       }
       const track = tracksRef.current.find((item) => item.id === id)
       if (!track) return
+      queueRef.current = queue ? [...queue] : null
       shuffleQueueRef.current = []
       loadTrack(track, true)
     },
@@ -222,9 +294,11 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   )
 
   const playFromStart = useCallback(
-    (track: Track) => {
+    (track: Track, queue?: string[]) => {
       const audio = audioRef.current
       if (!audio) return
+      queueRef.current = queue ? [...queue] : null
+      shuffleQueueRef.current = []
       if (currentIdRef.current === track.id) {
         audio.currentTime = 0
         setCurrentTime(0)
@@ -233,38 +307,42 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
         })
         return
       }
-      shuffleQueueRef.current = []
       loadTrack(track, true)
     },
     [loadTrack]
   )
 
-  const pickNextId = useCallback((auto: boolean): string | null => {
-    const list = tracksRef.current
-    if (!list.length) return null
-    const current = currentIdRef.current
+  const pickNextId = useCallback(
+    (auto: boolean): string | null => {
+      const list = tracksRef.current
+      if (!list.length) return null
+      const ids = getQueueIds()
+      if (!ids.length) return null
+      const current = currentIdRef.current
 
-    if (shuffleRef.current) {
-      if (shuffleQueueRef.current.length === 0) {
-        if (auto && repeatRef.current === 'off') return null
-        shuffleQueueRef.current = shuffleArray(list.map((track) => track.id))
+      if (shuffleRef.current) {
+        if (shuffleQueueRef.current.length === 0) {
+          if (auto && repeatRef.current === 'off') return null
+          shuffleQueueRef.current = shuffleArray(ids)
+        }
+        let nextId = shuffleQueueRef.current.shift() ?? null
+        // En fin de cycle, on évite de rejouer immédiatement le morceau courant.
+        if (nextId && nextId === current && ids.length > 1) {
+          shuffleQueueRef.current.push(nextId)
+          nextId = shuffleQueueRef.current.shift() ?? nextId
+        }
+        return nextId
       }
-      let nextId = shuffleQueueRef.current.shift() ?? null
-      // En fin de cycle, on évite de rejouer immédiatement le morceau courant.
-      if (nextId && nextId === current && list.length > 1) {
-        shuffleQueueRef.current.push(nextId)
-        nextId = shuffleQueueRef.current.shift() ?? nextId
-      }
-      return nextId
-    }
 
-    const index = list.findIndex((track) => track.id === current)
-    if (index === -1) return list[0].id
-    if (index + 1 < list.length) return list[index + 1].id
-    // Fin de liste : on boucle si répétition "tout" ou si l'utilisateur clique sur Suivant.
-    if (!auto || repeatRef.current === 'all') return list[0].id
-    return null
-  }, [])
+      const index = ids.findIndex((id) => id === current)
+      if (index === -1) return ids[0]
+      if (index + 1 < ids.length) return ids[index + 1]
+      // Fin de file : on boucle si répétition "tout" ou si l'utilisateur clique sur Suivant.
+      if (!auto || repeatRef.current === 'all') return ids[0]
+      return null
+    },
+    [getQueueIds]
+  )
 
   const nextInternal = useCallback(
     (auto: boolean) => {
@@ -309,22 +387,23 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     }
     const list = tracksRef.current
     if (!list.length) return
+    const ids = getQueueIds()
+    if (!ids.length) return
     const current = currentIdRef.current
 
     if (shuffleRef.current) {
-      const candidates = list.filter((track) => track.id !== current)
-      const pick = candidates.length
-        ? candidates[Math.floor(Math.random() * candidates.length)]
-        : list[0]
+      const candidates = ids.filter((id) => id !== current)
+      const pickId = candidates.length > 0 ? candidates[Math.floor(Math.random() * candidates.length)] : ids[0]
+      const pick = list.find((track) => track.id === pickId)
       if (pick) loadTrack(pick, true)
       return
     }
 
-    const index = list.findIndex((track) => track.id === current)
-    const previousIndex = index <= 0 ? list.length - 1 : index - 1
-    const track = list[previousIndex]
+    const index = ids.findIndex((id) => id === current)
+    const previousIndex = index <= 0 ? ids.length - 1 : index - 1
+    const track = list.find((item) => item.id === ids[previousIndex])
     if (track) loadTrack(track, true)
-  }, [loadTrack])
+  }, [getQueueIds, loadTrack])
 
   const seek = useCallback((time: number) => {
     const audio = audioRef.current
@@ -363,10 +442,10 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     const nextShuffle = !shuffleRef.current
     shuffleRef.current = nextShuffle
     shuffleQueueRef.current = nextShuffle
-      ? shuffleArray(tracksRef.current.map((track) => track.id).filter((id) => id !== currentIdRef.current))
+      ? shuffleArray(getQueueIds().filter((id) => id !== currentIdRef.current))
       : []
     setShuffle(nextShuffle)
-  }, [])
+  }, [getQueueIds])
 
   const cycleRepeat = useCallback(() => {
     const nextMode = REPEAT_ORDER[(REPEAT_ORDER.indexOf(repeatRef.current) + 1) % REPEAT_ORDER.length]
@@ -381,6 +460,123 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   }, [])
 
   const isFavorite = useCallback((id: string) => favorites.includes(id), [favorites])
+
+  // --- Playlists ---
+  const createPlaylist = useCallback(
+    (name: string, trackIds: string[] = []): string | null => {
+      const trimmed = name.trim().slice(0, 80)
+      if (!trimmed) {
+        notify('Donnez un nom à votre playlist.', 'error')
+        return null
+      }
+      if (playlists.some((playlist) => playlist.name.toLocaleLowerCase('fr-FR') === trimmed.toLocaleLowerCase('fr-FR'))) {
+        notify(`Une playlist « ${trimmed} » existe déjà.`, 'error')
+        return null
+      }
+      const known = new Set(tracksRef.current.map((track) => track.id))
+      const cleanIds = [...new Set(trackIds)].filter((id) => known.has(id))
+      const id = makePlaylistId()
+      const createdAt = Date.now()
+      setPlaylists((previous) => [...previous, { id, name: trimmed, trackIds: cleanIds, createdAt }])
+      notify(
+        cleanIds.length > 0
+          ? `Playlist « ${trimmed} » créée avec ${cleanIds.length} morceau${cleanIds.length > 1 ? 'x' : ''}`
+          : `Playlist « ${trimmed} » créée`,
+        'success'
+      )
+      return id
+    },
+    [notify, playlists]
+  )
+
+  const renamePlaylist = useCallback(
+    (id: string, name: string): boolean => {
+      const trimmed = name.trim().slice(0, 80)
+      if (!trimmed) {
+        notify('Le nom de la playlist ne peut pas être vide.', 'error')
+        return false
+      }
+      const current = playlists.find((playlist) => playlist.id === id)
+      if (!current) return false
+      if (
+        playlists.some(
+          (playlist) =>
+            playlist.id !== id &&
+            playlist.name.toLocaleLowerCase('fr-FR') === trimmed.toLocaleLowerCase('fr-FR')
+        )
+      ) {
+        notify(`Une playlist « ${trimmed} » existe déjà.`, 'error')
+        return false
+      }
+      if (current.name === trimmed) return true
+      setPlaylists((previous) =>
+        previous.map((playlist) => (playlist.id === id ? { ...playlist, name: trimmed } : playlist))
+      )
+      notify('Playlist renommée.', 'success')
+      return true
+    },
+    [notify, playlists]
+  )
+
+  const deletePlaylist = useCallback(
+    (id: string) => {
+      const target = playlists.find((playlist) => playlist.id === id)
+      if (!target) return
+      setPlaylists((previous) => previous.filter((playlist) => playlist.id !== id))
+      setActivePlaylistId((previous) => (previous === id ? null : previous))
+      notify(`Playlist « ${target.name} » supprimée.`, 'info')
+    },
+    [notify, playlists]
+  )
+
+  const addTracksToPlaylist = useCallback(
+    (playlistId: string, trackIds: string[]): number => {
+      const target = playlists.find((playlist) => playlist.id === playlistId)
+      if (!target) return 0
+      const known = new Set(tracksRef.current.map((track) => track.id))
+      const existing = new Set(target.trackIds)
+      const toAdd = [...new Set(trackIds)].filter((id) => known.has(id) && !existing.has(id))
+      if (toAdd.length === 0) {
+        notify('Tous les morceaux sélectionnés sont déjà dans la playlist.', 'info')
+        return 0
+      }
+      setPlaylists((previous) =>
+        previous.map((playlist) =>
+          playlist.id === playlistId
+            ? { ...playlist, trackIds: [...playlist.trackIds, ...toAdd] }
+            : playlist
+        )
+      )
+      notify(
+        toAdd.length > 1
+          ? `${toAdd.length} morceaux ajoutés à « ${target.name} »`
+          : `1 morceau ajouté à « ${target.name} »`,
+        'success'
+      )
+      return toAdd.length
+    },
+    [notify, playlists]
+  )
+
+  const removeTrackFromPlaylist = useCallback((playlistId: string, trackId: string) => {
+    setPlaylists((previous) =>
+      previous.map((playlist) =>
+        playlist.id === playlistId
+          ? { ...playlist, trackIds: playlist.trackIds.filter((id) => id !== trackId) }
+          : playlist
+      )
+    )
+  }, [])
+
+  const openPlaylist = useCallback((id: string | null) => {
+    setActivePlaylistId(id)
+    setViewState('playlists')
+  }, [])
+
+  const setView = useCallback((next: View) => {
+    setViewState(next)
+    setActivePlaylistId(null)
+  }, [])
 
   const toggleTheme = useCallback(() => {
     setThemeMode((previous) => (previous === 'dark' ? 'light' : 'dark'))
@@ -403,6 +599,8 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
         notify('Aucun nouveau morceau trouvé.', 'info')
       }
       if (currentIdRef.current === null && result.library.tracks.length > 0) {
+        queueRef.current = null
+        shuffleQueueRef.current = []
         loadTrack(result.library.tracks[0], false, 0)
       }
     },
@@ -563,7 +761,8 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
         favorites,
         theme: themeMode,
         currentId,
-        position: Number.isFinite(position) ? position : 0
+        position: Number.isFinite(position) ? position : 0,
+        playlists
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     } catch {
@@ -574,7 +773,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   useEffect(() => {
     if (!hydratedRef.current) return
     persistRef.current()
-  }, [volume, muted, shuffle, repeat, favorites, themeMode, currentId])
+  }, [volume, muted, shuffle, repeat, favorites, themeMode, currentId, playlists])
 
   useEffect(() => {
     const onBeforeUnload = (): void => persistRef.current()
@@ -692,6 +891,14 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     favorites,
     isFavorite,
     toggleFavorite,
+    playlists,
+    activePlaylistId,
+    createPlaylist,
+    renamePlaylist,
+    deletePlaylist,
+    addTracksToPlaylist,
+    removeTrackFromPlaylist,
+    openPlaylist,
     view,
     setView,
     themeMode,

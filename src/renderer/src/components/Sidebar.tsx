@@ -3,24 +3,27 @@ import GraphicEqRoundedIcon from '@mui/icons-material/GraphicEqRounded'
 import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded'
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
+import QueueMusicRoundedIcon from '@mui/icons-material/QueueMusicRounded'
 import { usePlayer, type View } from '../state/PlayerContext'
 import { getTonal } from '../theme'
 
 const NAV_ITEMS: { view: View; label: string; icon: React.JSX.Element }[] = [
   { view: 'now', label: 'Lecture', icon: <GraphicEqRoundedIcon /> },
   { view: 'library', label: 'Bibliothèque', icon: <LibraryMusicRoundedIcon /> },
-  { view: 'favorites', label: 'Favoris', icon: <FavoriteBorderRoundedIcon /> }
+  { view: 'favorites', label: 'Favoris', icon: <FavoriteBorderRoundedIcon /> },
+  { view: 'playlists', label: 'Playlists', icon: <QueueMusicRoundedIcon /> }
 ]
 
 export function Sidebar(): React.JSX.Element {
-  const { view, setView, tracks, favorites } = usePlayer()
+  const { view, setView, tracks, favorites, playlists } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
 
   const counts: Record<View, number | null> = {
     now: null,
     library: tracks.length,
-    favorites: favorites.length
+    favorites: favorites.length,
+    playlists: playlists.length
   }
 
   return (

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron'
 import { createReadStream, promises as fs } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -31,6 +31,23 @@ const CHROME_COLORS: Record<ThemeMode, { color: string; symbolColor: string }> =
 
 const TITLE_BAR_HEIGHT = 56
 
+/** Icônes de l'application (variantes sombre / claire du logo Note-jet). */
+function themedIconPath(mode: ThemeMode): string {
+  const fileName = mode === 'light' ? 'icon-light.png' : 'icon-dark.png'
+  return app.isPackaged
+    ? join(process.resourcesPath, fileName)
+    : join(__dirname, '../../resources', fileName)
+}
+
+function themedIcon(mode: ThemeMode): Electron.NativeImage | null {
+  try {
+    const image = nativeImage.createFromPath(themedIconPath(mode))
+    return image.isEmpty() ? null : image
+  } catch {
+    return null
+  }
+}
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'jetmusic',
@@ -38,6 +55,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      corsEnabled: true,
       stream: true
     }
   }
@@ -50,7 +68,9 @@ async function streamFile(filePath: string, mimeType: string, rangeHeader: strin
   const headers: Record<string, string> = {
     'Content-Type': mimeType,
     'Accept-Ranges': 'bytes',
-    'Cache-Control': 'no-cache'
+    'Cache-Control': 'no-cache',
+    // Nécessaire pour lire les pixels des pochettes dans un canvas (palette dynamique).
+    'Access-Control-Allow-Origin': '*'
   }
 
   if (rangeHeader) {
@@ -153,6 +173,12 @@ function registerIpcHandlers(): void {
     } catch {
       // Overlay non supporté sur cette plateforme : on garde le cadre natif.
     }
+    try {
+      const icon = themedIcon(theme)
+      if (icon) window.setIcon(icon)
+    } catch {
+      // Icône de fenêtre non modifiable sur cette plateforme.
+    }
   })
 }
 
@@ -166,6 +192,7 @@ function createWindow(): void {
     minHeight: 680,
     show: false,
     title: 'JetMusic',
+    icon: themedIconPath('dark'),
     backgroundColor: CHROME_COLORS.dark.color,
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',

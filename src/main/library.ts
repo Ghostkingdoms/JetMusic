@@ -24,9 +24,41 @@ const IMAGE_EXT_BY_MIME: Record<string, string> = {
   'image/webp': '.webp'
 }
 
+/**
+ * v2 : les pochettes de dossier (`cover.jpg`, `folder.*`…) ne sont plus
+ * appliquées qu'aux morceaux d'un dossier contenant un seul album. Avant,
+ * tous les morceaux sans pochette intégrée d'un même dossier partageaient
+ * l'image du dossier, même s'ils appartenaient à des albums différents.
+ */
+const LIBRARY_VERSION = 2
+
+interface ParsedMetadata {
+  common?: ICommonTagsResult
+  format?: IFormat
+}
+
+interface FolderCover {
+  data: Buffer
+  mime: string
+}
+
+interface TrackDraft {
+  track: Track
+  dirKey: string
+  albumKey: string
+}
+
 function pathKey(p: string): string {
   const normalized = resolve(p)
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
+function dirKey(filePath: string): string {
+  return pathKey(dirname(filePath))
+}
+
+function normalizeAlbum(album: string | null | undefined): string {
+  return (album ?? '').trim().toLocaleLowerCase('fr-FR')
 }
 
 function trackId(filePath: string): string {
@@ -41,7 +73,13 @@ function coversDir(): string {
   return join(app.getPath('userData'), 'covers')
 }
 
-export async function loadLibrary(): Promise<Library> {
+interface RawLibrary {
+  exists: boolean
+  version: number
+  library: Library
+}
+
+async function readLibraryFile(): Promise<RawLibrary> {
   try {
     const raw = await fs.readFile(libraryFile(), 'utf8')
     const data = JSON.parse(raw) as Partial<Library>
@@ -51,16 +89,25 @@ export async function loadLibrary(): Promise<Library> {
     const folders = Array.isArray(data.folders)
       ? data.folders.filter((f): f is string => typeof f === 'string')
       : []
-    return { folders, tracks }
-  } catch {
-    return { folders: [], tracks: [] }
+    // Les bibliothèques créées avant la v2.0 n'ont pas de champ `version`.
+    const version = typeof data.version === 'number' ? data.version : 1
+    return { exists: true, version, library: { version, folders, tracks } }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn('[JetMusic] Bibliothèque illisible :', error)
+    }
+    return {
+      exists: false,
+      version: LIBRARY_VERSION,
+      library: { version: LIBRARY_VERSION, folders: [], tracks: [] }
+    }
   }
 }
 
 async function saveLibrary(library: Library): Promise<void> {
   const file = libraryFile()
   await fs.mkdir(dirname(file), { recursive: true })
-  await fs.writeFile(file, JSON.stringify(library, null, 2), 'utf8')
+  await fs.writeFile(file, JSON.stringify({ ...library, version: LIBRARY_VERSION }, null, 2), 'utf8')
 }
 
 function isAudioFile(filePath: string): boolean {
@@ -112,16 +159,16 @@ async function findEmbeddedCover(common: ICommonTagsResult | undefined, id: stri
   }
 }
 
-async function findFolderCover(filePath: string, id: string): Promise<string | null> {
-  const dir = dirname(filePath)
+async function readFolderCover(dir: string): Promise<FolderCover | null> {
   for (const name of COVER_NAMES) {
     try {
       const candidate = join(dir, name)
       const stat = await fs.stat(candidate)
       if (!stat.isFile()) continue
       const data = await fs.readFile(candidate)
-      const mime = IMAGE_EXT_BY_MIME[extname(name) === '.jpeg' ? 'image/jpeg' : `image/${extname(name).slice(1)}`]
-      return await saveCover(id, data, mime ?? 'image/jpeg')
+      const ext = extname(name).toLowerCase()
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg'
+      return { data, mime }
     } catch {
       // On essaie le nom suivant.
     }
@@ -129,25 +176,27 @@ async function findFolderCover(filePath: string, id: string): Promise<string | n
   return null
 }
 
-async function buildTrack(filePath: string): Promise<Track> {
+async function parseMetadata(filePath: string): Promise<ParsedMetadata> {
+  try {
+    const parsed = await parseFile(filePath, { duration: true })
+    return { common: parsed.common, format: parsed.format }
+  } catch (error) {
+    console.warn('[JetMusic] Métadonnées illisibles :', filePath, error)
+    return {}
+  }
+}
+
+async function buildBaseTrack(filePath: string, parsed?: ParsedMetadata): Promise<TrackDraft> {
   const normalized = resolve(filePath)
   const id = trackId(normalized)
   const fallbackTitle = basename(normalized, extname(normalized)).replace(/^\d+\s*[-._)]\s*/, '').trim()
 
-  let common: ICommonTagsResult | undefined
-  let format: IFormat | undefined
-  try {
-    const parsed = await parseFile(normalized, { duration: true })
-    common = parsed.common
-    format = parsed.format
-  } catch (error) {
-    console.warn('[JetMusic] Métadonnées illisibles :', normalized, error)
-  }
+  const meta = parsed ?? (await parseMetadata(normalized))
+  const common = meta.common
+  const format = meta.format
+  const coverFile = await findEmbeddedCover(common, id)
 
-  let coverFile = await findEmbeddedCover(common, id)
-  if (!coverFile) coverFile = await findFolderCover(normalized, id)
-
-  return {
+  const track: Track = {
     id,
     path: normalized,
     fileName: basename(normalized),
@@ -156,6 +205,132 @@ async function buildTrack(filePath: string): Promise<Track> {
     album: common?.album?.trim() || '',
     duration: format?.duration && Number.isFinite(format.duration) ? format.duration : 0,
     coverFile
+  }
+
+  return { track, dirKey: dirKey(normalized), albumKey: normalizeAlbum(track.album) }
+}
+
+/**
+ * Associe l'image d'un dossier aux morceaux qui n'ont pas de pochette
+ * intégrée, uniquement quand le dossier ne mélange pas plusieurs albums.
+ *
+ * - Dossier avec un seul album (ou aucun album tagué) : l'image du dossier
+ *   est utilisée, comme avant.
+ * - Dossier avec plusieurs albums : aucune image de dossier n'est appliquée
+ *   aux morceaux sans pochette intégrée, pour ne pas afficher la couverture
+ *   d'un autre album. Les morceaux qui ont leur propre pochette intégrée la
+ *   conservent bien sûr.
+ */
+async function applyFolderCovers(drafts: TrackDraft[], existingTracks: Track[] = []): Promise<void> {
+  const albumsByDir = new Map<string, Set<string>>()
+
+  const registerAlbum = (dir: string, albumKey: string): void => {
+    if (!albumKey) return
+    let albums = albumsByDir.get(dir)
+    if (!albums) {
+      albums = new Set()
+      albumsByDir.set(dir, albums)
+    }
+    albums.add(albumKey)
+  }
+
+  for (const track of existingTracks) {
+    registerAlbum(dirKey(track.path), normalizeAlbum(track.album))
+  }
+  for (const draft of drafts) {
+    registerAlbum(draft.dirKey, draft.albumKey)
+  }
+
+  const folderCovers = new Map<string, FolderCover | null>()
+
+  for (const draft of drafts) {
+    if (draft.track.coverFile) continue
+    const albums = albumsByDir.get(draft.dirKey)
+    const albumCount = albums?.size ?? 0
+    const eligible =
+      albumCount === 0 || (albumCount === 1 && draft.albumKey !== '' && albums?.has(draft.albumKey) === true)
+    if (!eligible) continue
+
+    let folderCover = folderCovers.get(draft.dirKey)
+    if (folderCover === undefined) {
+      folderCover = await readFolderCover(dirname(draft.track.path))
+      folderCovers.set(draft.dirKey, folderCover)
+    }
+    if (!folderCover) continue
+
+    try {
+      draft.track.coverFile = await saveCover(draft.track.id, folderCover.data, folderCover.mime)
+    } catch (error) {
+      console.warn('[JetMusic] Pochette de dossier illisible :', error)
+    }
+  }
+}
+
+async function cleanupOrphanCovers(library: Library): Promise<void> {
+  try {
+    const dir = coversDir()
+    const keep = new Set(
+      library.tracks.map((track) => track.coverFile).filter((file): file is string => Boolean(file))
+    )
+    const entries = await fs.readdir(dir)
+    await Promise.all(
+      entries.map(async (name) => {
+        if (keep.has(name)) return
+        try {
+          await fs.rm(join(dir, name), { force: true })
+        } catch {
+          // Fichier déjà supprimé ou verrouillé : sans conséquence.
+        }
+      })
+    )
+  } catch {
+    // Dossier de pochettes absent.
+  }
+}
+
+async function migrateLibrary(old: Library): Promise<Library> {
+  console.info(`[JetMusic] Mise à jour de la bibliothèque (v${old.version} → v${LIBRARY_VERSION})…`)
+  const drafts: TrackDraft[] = []
+
+  for (const oldTrack of old.tracks) {
+    let exists = false
+    try {
+      exists = (await fs.stat(oldTrack.path)).isFile()
+    } catch {
+      exists = false
+    }
+    if (!exists) {
+      drafts.push({
+        track: oldTrack,
+        dirKey: dirKey(oldTrack.path),
+        albumKey: normalizeAlbum(oldTrack.album)
+      })
+      continue
+    }
+    const parsed = await parseMetadata(oldTrack.path)
+    drafts.push(await buildBaseTrack(oldTrack.path, parsed))
+  }
+
+  await applyFolderCovers(drafts)
+
+  const library: Library = {
+    version: LIBRARY_VERSION,
+    folders: old.folders,
+    tracks: drafts.map((draft) => draft.track)
+  }
+  await saveLibrary(library)
+  await cleanupOrphanCovers(library)
+  return library
+}
+
+export async function loadLibrary(): Promise<Library> {
+  const raw = await readLibraryFile()
+  if (!raw.exists || raw.version >= LIBRARY_VERSION) return raw.library
+  try {
+    return await migrateLibrary(raw.library)
+  } catch (error) {
+    console.warn('[JetMusic] Migration de la bibliothèque impossible :', error)
+    return raw.library
   }
 }
 
@@ -187,19 +362,25 @@ export async function addPathsToLibrary(inputPaths: string[]): Promise<AddResult
     }
   }
 
-  const added: Track[] = []
+  const drafts: TrackDraft[] = []
   for (const file of files) {
     const key = pathKey(file)
     if (knownPaths.has(key)) continue
     knownPaths.add(key)
-    added.push(await buildTrack(file))
+    drafts.push(await buildBaseTrack(file))
   }
 
-  if (added.length) {
-    library.tracks.push(...added)
+  if (drafts.length) {
+    await applyFolderCovers(drafts, library.tracks)
+    library.tracks.push(...drafts.map((draft) => draft.track))
+    changed = true
+  }
+
+  if (library.version !== LIBRARY_VERSION) {
+    library.version = LIBRARY_VERSION
     changed = true
   }
 
   if (changed) await saveLibrary(library)
-  return { library, added: added.length }
+  return { library, added: drafts.length }
 }

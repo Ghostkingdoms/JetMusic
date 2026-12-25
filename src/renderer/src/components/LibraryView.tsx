@@ -123,6 +123,8 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
     )
   }, [source, normalizedQuery])
 
+  const visibleIds = useMemo(() => visible.map((track) => track.id), [visible])
+
   const totalDuration = useMemo(
     () => visible.reduce((sum, track) => sum + (Number.isFinite(track.duration) ? track.duration : 0), 0),
     [visible]
@@ -215,7 +217,7 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
             disabled={!visible.length}
             onClick={() => {
               const first = visible[0]
-              if (first) playFromStart(first)
+              if (first) playFromStart(first, visibleIds)
             }}
             startIcon={<PlayArrowRoundedIcon />}
             sx={{ height: 42 }}
@@ -236,7 +238,7 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
         >
           <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {visible.map((track, index) => (
-              <TrackRow key={track.id} track={track} index={index} />
+              <TrackRow key={track.id} track={track} index={index} queue={visibleIds} />
             ))}
           </Box>
         </Box>

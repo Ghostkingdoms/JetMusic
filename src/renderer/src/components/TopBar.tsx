@@ -1,8 +1,8 @@
 import { Box, Button, CircularProgress, IconButton, Tooltip, Typography, alpha, useTheme } from '@mui/material'
-import MusicNoteRoundedIcon from '@mui/icons-material/MusicNoteRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded'
 import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded'
+import { JetLogo } from './JetLogo'
 import { usePlayer } from '../state/PlayerContext'
 import { getTonal } from '../theme'
 
@@ -27,20 +27,8 @@ export function TopBar(): React.JSX.Element {
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-        <Box
-          sx={{
-            width: 32,
-            height: 32,
-            borderRadius: '11px',
-            bgcolor: t.primary,
-            color: t.onPrimary,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: `0 8px 18px -10px ${alpha(t.primary, 0.9)}`
-          }}
-        >
-          <MusicNoteRoundedIcon sx={{ fontSize: 20 }} />
+        <Box sx={{ display: 'flex', filter: themeMode === 'dark' ? 'drop-shadow(0 8px 14px rgba(0,0,0,0.38))' : 'drop-shadow(0 8px 14px rgba(32,74,24,0.2))' }}>
+          <JetLogo size={36} />
         </Box>
         <Typography
           component="span"

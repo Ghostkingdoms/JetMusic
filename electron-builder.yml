@@ -2,6 +2,11 @@ appId: com.ghostkingdoms.jetmusic
 productName: JetMusic
 directories:
   buildResources: build
+extraResources:
+  - from: resources/icon-dark.png
+    to: icon-dark.png
+  - from: resources/icon-light.png
+    to: icon-light.png
 files:
   - '!**/.vscode/*'
   - '!src/*'
@@ -13,6 +18,7 @@ asarUnpack:
   - resources/**
 win:
   executableName: JetMusic
+  icon: build/icon.ico
   target:
     - nsis
 nsis:

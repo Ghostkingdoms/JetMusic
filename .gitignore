@@ -8,3 +8,5 @@ Thumbs.db
 *.tsbuildinfo
 .env
 .env.*
+# Planches de recherche de logo (hors livrable)
+docs/logo-proposals/

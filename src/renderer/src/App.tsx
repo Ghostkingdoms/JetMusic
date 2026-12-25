@@ -7,6 +7,7 @@ import { TopBar } from './components/TopBar'
 import { Sidebar } from './components/Sidebar'
 import { NowPlaying } from './components/NowPlaying'
 import { LibraryView } from './components/LibraryView'
+import { PlaylistsView } from './components/PlaylistsView'
 import { MiniPlayer } from './components/MiniPlayer'
 
 export default function App(): React.JSX.Element {
@@ -118,6 +119,7 @@ function AppShell(): React.JSX.Element {
           {view === 'now' && <NowPlaying />}
           {view === 'library' && <LibraryView variant="library" />}
           {view === 'favorites' && <LibraryView variant="favorites" />}
+          {view === 'playlists' && <PlaylistsView />}
         </Box>
       </Box>
 

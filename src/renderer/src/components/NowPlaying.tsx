@@ -1,101 +1,62 @@
-import { Box, Button, CircularProgress, Tooltip, Typography, alpha, useTheme } from '@mui/material'
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded'
-import PauseRoundedIcon from '@mui/icons-material/PauseRounded'
-import SkipNextRoundedIcon from '@mui/icons-material/SkipNextRounded'
-import SkipPreviousRoundedIcon from '@mui/icons-material/SkipPreviousRounded'
-import ShuffleRoundedIcon from '@mui/icons-material/ShuffleRounded'
-import RepeatRoundedIcon from '@mui/icons-material/RepeatRounded'
-import RepeatOneRoundedIcon from '@mui/icons-material/RepeatOneRounded'
-import FavoriteRoundedIcon from '@mui/icons-material/FavoriteRounded'
-import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
+import { Box, Button, CircularProgress, Typography, alpha, useTheme } from '@mui/material'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
-import MusicNoteRoundedIcon from '@mui/icons-material/MusicNoteRounded'
 import { CoverArt } from './CoverArt'
+import { JetLogo } from './JetLogo'
 import { SeekSlider } from './SeekSlider'
 import { usePlayer } from '../state/PlayerContext'
-import { getTonal, type TonalTokens } from '../theme'
+import { getTonal } from '../theme'
+import { mixRgb, rgba, useCoverPalette, type CoverPalette, type RGB } from '../lib/coverPalette'
 
-const COVER_SIZE = 'clamp(140px, 23vh, 250px)'
+/** Pochette agrandie : environ 38 % de la hauteur de fenêtre, bornée pour les petits écrans. */
+const COVER_SIZE = 'clamp(200px, 38vh, 340px)'
 
-interface TransportPillProps {
-  onClick: () => void
-  label: string
-  background: string
-  color: string
-  width: number
-  children: React.ReactNode
+const DARK_BASE: RGB = [11, 17, 12]
+const LIGHT_BASE: RGB = [247, 251, 242]
+const WHITE: RGB = [255, 255, 255]
+
+/**
+ * Construit le dégradé de fond de la vue Lecture à partir des couleurs
+ * dominantes de la pochette. En thème sombre on travaille des teintes
+ * profondes pour garder un texte clair lisible ; en thème clair on dilue
+ * les couleurs dans le vert brume de l'application.
+ */
+function heroBackground(palette: CoverPalette, mode: 'light' | 'dark'): string {
+  const { primary, secondary, accent } = palette
+
+  if (mode === 'dark') {
+    const baseTop = mixRgb(primary, DARK_BASE, 0.74)
+    const baseMid = mixRgb(secondary, DARK_BASE, 0.82)
+    const baseBottom = mixRgb(accent, DARK_BASE, 0.9)
+    const hi0 = mixRgb(primary, DARK_BASE, 0.46)
+    const hi1 = mixRgb(secondary, DARK_BASE, 0.52)
+    const hi2 = mixRgb(accent, DARK_BASE, 0.56)
+    return [
+      'linear-gradient(180deg, rgba(5, 10, 6, 0.24) 0%, rgba(5, 10, 6, 0.04) 42%, rgba(5, 10, 6, 0.28) 100%)',
+      `radial-gradient(78% 66% at 22% 8%, ${rgba(hi0, 0.75)} 0%, ${rgba(hi0, 0)} 68%)`,
+      `radial-gradient(66% 62% at 86% 28%, ${rgba(hi1, 0.6)} 0%, ${rgba(hi1, 0)} 70%)`,
+      `radial-gradient(72% 60% at 46% 108%, ${rgba(hi2, 0.5)} 0%, ${rgba(hi2, 0)} 70%)`,
+      `linear-gradient(168deg, ${rgbOf(baseTop)} 0%, ${rgbOf(baseMid)} 52%, ${rgbOf(baseBottom)} 100%)`
+    ].join(', ')
+  }
+
+  const baseTop = mixRgb(primary, LIGHT_BASE, 0.78)
+  const baseMid = mixRgb(secondary, LIGHT_BASE, 0.86)
+  const baseBottom = mixRgb(accent, LIGHT_BASE, 0.92)
+  const hi0 = mixRgb(primary, WHITE, 0.24)
+  const hi1 = mixRgb(secondary, WHITE, 0.3)
+  const hi2 = mixRgb(accent, WHITE, 0.3)
+  return [
+    'linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.08) 44%, rgba(255, 255, 255, 0.36) 100%)',
+    `radial-gradient(78% 66% at 22% 8%, ${rgba(hi0, 0.52)} 0%, ${rgba(hi0, 0)} 68%)`,
+    `radial-gradient(66% 62% at 86% 28%, ${rgba(hi1, 0.44)} 0%, ${rgba(hi1, 0)} 70%)`,
+    `radial-gradient(72% 60% at 46% 108%, ${rgba(hi2, 0.38)} 0%, ${rgba(hi2, 0)} 70%)`,
+    `linear-gradient(168deg, ${rgbOf(baseTop)} 0%, ${rgbOf(baseMid)} 52%, ${rgbOf(baseBottom)} 100%)`
+  ].join(', ')
 }
 
-function TransportPill({ onClick, label, background, color, width, children }: TransportPillProps): React.JSX.Element {
-  return (
-    <Box
-      component="button"
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      sx={{
-        width,
-        height: 76,
-        border: 'none',
-        borderRadius: '999px',
-        cursor: 'pointer',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background,
-        color,
-        flexShrink: 0,
-        transition: 'transform 120ms ease, filter 150ms ease',
-        '&:hover': { filter: 'brightness(1.05)', transform: 'translateY(-1px)' },
-        '&:active': { transform: 'scale(0.96)' },
-        '&:focus-visible': { outline: `2px solid ${color}`, outlineOffset: 3 }
-      }}
-    >
-      {children}
-    </Box>
-  )
-}
-
-interface CapsuleButtonProps {
-  active: boolean
-  onClick: () => void
-  label: string
-  t: TonalTokens
-  children: React.ReactNode
-}
-
-function CapsuleButton({ active, onClick, label, t, children }: CapsuleButtonProps): React.JSX.Element {
-  return (
-    <Tooltip title={label}>
-      <Box
-        component="button"
-        type="button"
-        aria-label={label}
-        aria-pressed={active}
-        onClick={onClick}
-        sx={{
-          width: 82,
-          height: 44,
-          border: 'none',
-          borderRadius: '999px',
-          cursor: 'pointer',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          bgcolor: active ? t.primary : 'transparent',
-          color: active ? t.onPrimary : t.text,
-          transition: 'background-color 150ms ease, color 150ms ease, transform 120ms ease',
-          '&:hover': { bgcolor: active ? t.primary : alpha(t.text, 0.09), transform: 'scale(1.03)' },
-          '&:active': { transform: 'scale(0.96)' },
-          '&:focus-visible': { outline: `2px solid ${t.primary}`, outlineOffset: 2 },
-          '& svg': { fontSize: 22 }
-        }}
-      >
-        {children}
-      </Box>
-    </Tooltip>
-  )
+/** Petit helper local pour éviter d'importer `rgb` sous un nom qui masque une variable. */
+function rgbOf(color: RGB): string {
+  return `rgb(${color[0]}, ${color[1]}, ${color[2]})`
 }
 
 function EmptyHero(): React.JSX.Element {
@@ -112,7 +73,16 @@ function EmptyHero(): React.JSX.Element {
   }
 
   return (
-    <Box sx={{ height: '100%', overflowY: 'auto', display: 'flex', px: 3, py: 3 }}>
+    <Box
+      sx={{
+        height: '100%',
+        overflowY: 'auto',
+        display: 'flex',
+        px: 3,
+        py: 3,
+        background: t.heroGradient
+      }}
+    >
       <Box
         sx={{
           margin: 'auto',
@@ -125,19 +95,15 @@ function EmptyHero(): React.JSX.Element {
       >
         <Box
           sx={{
-            width: 210,
-            height: 210,
-            borderRadius: '38px',
-            border: `2px dashed ${alpha(t.text, 0.22)}`,
-            bgcolor: alpha(t.surfaceHigh, 0.55),
+            mb: 3.5,
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: t.textVariant,
-            mb: 3.5
+            filter:
+              theme.palette.mode === 'dark'
+                ? 'drop-shadow(0 26px 38px rgba(0, 0, 0, 0.5))'
+                : 'drop-shadow(0 24px 34px rgba(32, 74, 24, 0.24))'
           }}
         >
-          <MusicNoteRoundedIcon sx={{ fontSize: 92, opacity: 0.55 }} />
+          <JetLogo size={140} />
         </Box>
         <Typography variant="h4" sx={{ fontSize: 30 }}>
           Aucune musique en lecture
@@ -162,63 +128,80 @@ function EmptyHero(): React.JSX.Element {
 }
 
 export function NowPlaying(): React.JSX.Element {
-  const {
-    currentTrack,
-    isPlaying,
-    togglePlay,
-    next,
-    previous,
-    shuffle,
-    toggleShuffle,
-    repeat,
-    cycleRepeat,
-    isFavorite,
-    toggleFavorite
-  } = usePlayer()
+  const { currentTrack } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
+  const palette = useCoverPalette(currentTrack?.coverFile ?? null)
 
   if (!currentTrack) return <EmptyHero />
 
-  const favorite = isFavorite(currentTrack.id)
-  const repeatLabel =
-    repeat === 'off' ? 'Répétition désactivée' : repeat === 'all' ? 'Répéter : toute la bibliothèque' : 'Répéter : ce morceau'
+  const mode = theme.palette.mode === 'light' ? 'light' : 'dark'
+  const isDark = mode === 'dark'
+  const background = palette ? heroBackground(palette, mode) : t.heroGradient
+  const coverGlow = palette
+    ? `0 36px 90px -30px ${rgba(isDark ? mixRgb(palette.primary, DARK_BASE, 0.2) : palette.primary, isDark ? 0.8 : 0.5)}`
+    : '0 28px 56px -26px rgba(0, 0, 0, 0.55)'
 
   return (
     <Box
       sx={{
         height: '100%',
         overflowY: 'auto',
+        display: 'flex',
         px: { xs: 2, md: 4 },
-        py: 'clamp(12px, 2vh, 22px)',
-        display: 'flex'
+        py: 'clamp(14px, 2.6vh, 28px)',
+        background,
+        transition: 'background 500ms ease'
       }}
     >
       <Box
         sx={{
           margin: 'auto',
           width: '100%',
-          maxWidth: 560,
+          maxWidth: 680,
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'center'
+          alignItems: 'center',
+          textAlign: 'center'
         }}
       >
         <Typography
           variant="overline"
-          sx={{ color: t.textVariant, mb: 1.25, lineHeight: 1.2, fontSize: 11.5 }}
+          sx={{
+            mb: 'clamp(10px, 1.8vh, 18px)',
+            lineHeight: 1.2,
+            fontSize: 11.5,
+            letterSpacing: '0.18em',
+            color: isDark ? 'rgba(242, 249, 236, 0.84)' : alpha(t.text, 0.76),
+            textShadow: isDark ? '0 2px 14px rgba(0, 0, 0, 0.5)' : 'none'
+          }}
         >
           En cours de lecture
         </Typography>
 
-        <CoverArt coverFile={currentTrack.coverFile} size={COVER_SIZE} radius={30} shadow />
+        <Box
+          sx={{
+            borderRadius: '36px',
+            boxShadow: coverGlow,
+            transition: 'box-shadow 500ms ease'
+          }}
+        >
+          <CoverArt coverFile={currentTrack.coverFile} size={COVER_SIZE} radius={34} />
+        </Box>
 
-        <Box sx={{ width: '100%', mt: 'clamp(14px, 2.2vh, 28px)', minWidth: 0 }}>
+        <Box sx={{ width: '100%', mt: 'clamp(16px, 2.8vh, 28px)', minWidth: 0 }}>
           <Typography
             variant="h4"
             title={currentTrack.title}
             noWrap
-            sx={{ fontSize: 'clamp(26px, 4.6vh, 38px)', fontWeight: 800, lineHeight: 1.15 }}
+            sx={{
+              fontSize: 'clamp(28px, 5vh, 44px)',
+              fontWeight: 800,
+              letterSpacing: '-0.03em',
+              lineHeight: 1.12,
+              color: isDark ? '#F5FAF0' : '#10200E',
+              textShadow: isDark ? '0 3px 24px rgba(0, 0, 0, 0.45)' : 'none'
+            }}
           >
             {currentTrack.title}
           </Typography>
@@ -226,81 +209,37 @@ export function NowPlaying(): React.JSX.Element {
             variant="h6"
             title={currentTrack.artist}
             noWrap
-            sx={{ fontWeight: 400, color: t.textVariant, mt: 0.5, fontSize: 19 }}
+            sx={{
+              mt: 0.75,
+              fontSize: 'clamp(17px, 2.3vh, 21px)',
+              fontWeight: 500,
+              color: isDark ? 'rgba(235, 244, 228, 0.84)' : alpha(t.text, 0.76),
+              textShadow: isDark ? '0 2px 16px rgba(0, 0, 0, 0.35)' : 'none'
+            }}
           >
             {currentTrack.artist}
           </Typography>
+          {currentTrack.album && (
+            <Typography
+              variant="body2"
+              title={currentTrack.album}
+              noWrap
+              sx={{
+                mt: 0.75,
+                fontSize: 13.5,
+                fontWeight: 600,
+                letterSpacing: '0.015em',
+                color: isDark ? 'rgba(235, 244, 228, 0.62)' : alpha(t.text, 0.6),
+                textShadow: isDark ? '0 2px 12px rgba(0, 0, 0, 0.3)' : 'none'
+              }}
+            >
+              {currentTrack.album}
+            </Typography>
+          )}
         </Box>
 
-        <Box sx={{ width: '100%', mt: 'clamp(8px, 1.6vh, 18px)' }}>
+        <Box sx={{ width: '100%', maxWidth: 520, mt: 'clamp(12px, 2.4vh, 24px)', px: 1 }}>
           <SeekSlider />
-        </Box>
-
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 'clamp(12px, 2.2vh, 24px)' }}>
-          <TransportPill
-            onClick={previous}
-            label="Morceau précédent"
-            background={t.secondaryContainer}
-            color={t.onSecondaryContainer}
-            width={112}
-          >
-            <SkipPreviousRoundedIcon sx={{ fontSize: 34 }} />
-          </TransportPill>
-          <TransportPill
-            onClick={togglePlay}
-            label={isPlaying ? 'Pause' : 'Lecture'}
-            background={t.primary}
-            color={t.onPrimary}
-            width={144}
-          >
-            {isPlaying ? (
-              <PauseRoundedIcon sx={{ fontSize: 42 }} />
-            ) : (
-              <PlayArrowRoundedIcon sx={{ fontSize: 48, ml: 0.5 }} />
-            )}
-          </TransportPill>
-          <TransportPill
-            onClick={next}
-            label="Morceau suivant"
-            background={t.secondaryContainer}
-            color={t.onSecondaryContainer}
-            width={112}
-          >
-            <SkipNextRoundedIcon sx={{ fontSize: 34 }} />
-          </TransportPill>
-        </Box>
-
-        <Box
-          sx={{
-            mt: 'clamp(12px, 2vh, 22px)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1,
-            p: 1,
-            borderRadius: '999px',
-            bgcolor: t.surfaceHigh,
-            border: `1px solid ${t.outline}`
-          }}
-        >
-          <CapsuleButton
-            active={shuffle}
-            onClick={toggleShuffle}
-            label={shuffle ? 'Aléatoire : activé' : 'Aléatoire : désactivé'}
-            t={t}
-          >
-            <ShuffleRoundedIcon />
-          </CapsuleButton>
-          <CapsuleButton active={repeat !== 'off'} onClick={cycleRepeat} label={repeatLabel} t={t}>
-            {repeat === 'one' ? <RepeatOneRoundedIcon /> : <RepeatRoundedIcon />}
-          </CapsuleButton>
-          <CapsuleButton
-            active={favorite}
-            onClick={() => toggleFavorite(currentTrack.id)}
-            label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
-            t={t}
-          >
-            {favorite ? <FavoriteRoundedIcon /> : <FavoriteBorderRoundedIcon />}
-          </CapsuleButton>
         </Box>
       </Box>
     </Box>

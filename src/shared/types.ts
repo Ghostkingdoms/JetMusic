@@ -14,7 +14,16 @@ export interface Track {
   coverFile: string | null
 }
 
+export interface Playlist {
+  id: string
+  name: string
+  trackIds: string[]
+  createdAt: number
+}
+
 export interface Library {
+  /** Version du format de bibliothèque (permet les migrations de pochettes). */
+  version: number
   folders: string[]
   tracks: Track[]
 }
