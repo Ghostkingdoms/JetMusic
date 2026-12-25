@@ -1,0 +1,14 @@
+/* Régions déplaçables pour la barre de titre personnalisée (titleBarOverlay). */
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+button,
+a,
+input {
+  -webkit-app-region: no-drag;
+}

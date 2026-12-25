@@ -1,0 +1,33 @@
+export type ThemeMode = 'light' | 'dark'
+export type RepeatMode = 'off' | 'all' | 'one'
+
+export interface Track {
+  id: string
+  path: string
+  fileName: string
+  title: string
+  artist: string
+  album: string
+  /** Durée en secondes (0 si inconnue). */
+  duration: number
+  /** Nom du fichier de pochette dans le dossier de cache des pochettes. */
+  coverFile: string | null
+}
+
+export interface Library {
+  folders: string[]
+  tracks: Track[]
+}
+
+export interface AddResult {
+  library: Library
+  added: number
+}
+
+export interface JetMusicApi {
+  getLibrary: () => Promise<Library>
+  addFolder: () => Promise<AddResult | null>
+  addPaths: (paths: string[]) => Promise<AddResult>
+  getPathForFile: (file: File) => string
+  setChromeTheme: (mode: ThemeMode) => Promise<void>
+}

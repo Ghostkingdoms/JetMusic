@@ -1,0 +1,711 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
+import type { AddResult, RepeatMode, ThemeMode, Track } from '../../../shared/types'
+import { audioUrl, coverUrl, shuffleArray } from '../lib/format'
+
+export type View = 'now' | 'library' | 'favorites'
+export type ToastSeverity = 'success' | 'info' | 'error'
+
+export interface ToastMessage {
+  id: number
+  message: string
+  severity: ToastSeverity
+}
+
+interface PlayerContextValue {
+  // Bibliothèque
+  tracks: Track[]
+  folders: string[]
+  libraryLoaded: boolean
+  adding: boolean
+  addFolder: () => Promise<void>
+  addPaths: (paths: string[]) => Promise<void>
+
+  // Lecture
+  currentTrack: Track | null
+  isPlaying: boolean
+  currentTime: number
+  duration: number
+  volume: number
+  muted: boolean
+  shuffle: boolean
+  repeat: RepeatMode
+  togglePlay: () => void
+  playTrack: (id: string) => void
+  playFromStart: (track: Track) => void
+  next: () => void
+  previous: () => void
+  seek: (time: number) => void
+  setVolume: (value: number) => void
+  toggleMute: () => void
+  toggleShuffle: () => void
+  cycleRepeat: () => void
+
+  // Favoris
+  favorites: string[]
+  isFavorite: (id: string) => boolean
+  toggleFavorite: (id: string) => void
+
+  // Interface
+  view: View
+  setView: (view: View) => void
+  themeMode: ThemeMode
+  toggleTheme: () => void
+  toast: ToastMessage | null
+  dismissToast: () => void
+  notify: (message: string, severity?: ToastSeverity) => void
+}
+
+interface StoredState {
+  volume?: number
+  muted?: boolean
+  shuffle?: boolean
+  repeat?: RepeatMode
+  favorites?: string[]
+  theme?: ThemeMode
+  currentId?: string | null
+  position?: number
+}
+
+const STORAGE_KEY = 'jetmusic:state:v1'
+const REPEAT_ORDER: RepeatMode[] = ['off', 'all', 'one']
+
+function readStoredState(): StoredState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as StoredState) : {}
+  } catch {
+    return {}
+  }
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+const PlayerContext = createContext<PlayerContextValue | null>(null)
+
+export function PlayerProvider({ children }: { children: ReactNode }): React.JSX.Element {
+  // --- État persistant (initialisé depuis localStorage) ---
+  const initialRef = useRef<StoredState | null>(null)
+  if (initialRef.current === null) initialRef.current = readStoredState()
+  const initial = initialRef.current
+
+  const [volume, setVolumeState] = useState<number>(() => clamp(initial.volume ?? 0.8, 0, 1))
+  const [muted, setMutedState] = useState<boolean>(() => Boolean(initial.muted))
+  const [shuffle, setShuffle] = useState<boolean>(() => Boolean(initial.shuffle))
+  const [repeat, setRepeat] = useState<RepeatMode>(() =>
+    initial.repeat && REPEAT_ORDER.includes(initial.repeat) ? initial.repeat : 'off'
+  )
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    Array.isArray(initial.favorites) ? initial.favorites.filter((id) => typeof id === 'string') : []
+  )
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => (initial.theme === 'light' ? 'light' : 'dark'))
+
+  // --- Bibliothèque ---
+  const [tracks, setTracks] = useState<Track[]>([])
+  const [folders, setFolders] = useState<string[]>([])
+  const [libraryLoaded, setLibraryLoaded] = useState(false)
+  const [adding, setAdding] = useState(false)
+
+  // --- Lecture ---
+  const [currentId, setCurrentId] = useState<string | null>(null)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+
+  // --- Interface ---
+  const [view, setView] = useState<View>('now')
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const toastIdRef = useRef(0)
+
+  // --- Refs (valeurs fraîches pour les callbacks audio) ---
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const tracksRef = useRef<Track[]>(tracks)
+  const currentIdRef = useRef<string | null>(currentId)
+  const volumeRef = useRef(volume)
+  const mutedRef = useRef(muted)
+  const shuffleRef = useRef(shuffle)
+  const repeatRef = useRef(repeat)
+  const durationRef = useRef(duration)
+  const pendingSeekRef = useRef<number | null>(null)
+  const shuffleQueueRef = useRef<string[]>([])
+  const persistRef = useRef<() => void>(() => undefined)
+  const hydratedRef = useRef(false)
+  const handlersRef = useRef({
+    onEnded: (): void => undefined,
+    onError: (): void => undefined
+  })
+
+  // Synchronisation des refs à chaque rendu.
+  tracksRef.current = tracks
+  currentIdRef.current = currentId
+  volumeRef.current = volume
+  mutedRef.current = muted
+  shuffleRef.current = shuffle
+  repeatRef.current = repeat
+  durationRef.current = duration
+
+  const notify = useCallback((message: string, severity: ToastSeverity = 'info') => {
+    toastIdRef.current += 1
+    setToast({ id: toastIdRef.current, message, severity })
+  }, [])
+
+  const dismissToast = useCallback(() => setToast(null), [])
+
+  // --- Chargement d'une piste dans l'élément audio ---
+  const loadTrack = useCallback((track: Track, autoplay: boolean, startAt = 0) => {
+    const audio = audioRef.current
+    if (!audio) return
+    currentIdRef.current = track.id
+    setCurrentId(track.id)
+    pendingSeekRef.current = startAt > 0 ? startAt : null
+    setCurrentTime(startAt)
+    setDuration(track.duration || 0)
+    durationRef.current = track.duration || 0
+    audio.src = audioUrl(track.path)
+    audio.load()
+    if (autoplay) {
+      audio.play().catch((error: unknown) => {
+        console.warn('[JetMusic] Lecture impossible :', error)
+      })
+    }
+  }, [])
+
+  const togglePlay = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (!currentIdRef.current) {
+      const first = tracksRef.current[0]
+      if (first) loadTrack(first, true)
+      return
+    }
+    if (audio.paused) {
+      audio.play().catch((error: unknown) => {
+        console.warn('[JetMusic] Lecture impossible :', error)
+      })
+    } else {
+      audio.pause()
+    }
+  }, [loadTrack])
+
+  const playTrack = useCallback(
+    (id: string) => {
+      const audio = audioRef.current
+      if (!audio) return
+      if (currentIdRef.current === id) {
+        if (audio.paused) {
+          audio.play().catch((error: unknown) => {
+            console.warn('[JetMusic] Lecture impossible :', error)
+          })
+        } else {
+          audio.pause()
+        }
+        return
+      }
+      const track = tracksRef.current.find((item) => item.id === id)
+      if (!track) return
+      shuffleQueueRef.current = []
+      loadTrack(track, true)
+    },
+    [loadTrack]
+  )
+
+  const playFromStart = useCallback(
+    (track: Track) => {
+      const audio = audioRef.current
+      if (!audio) return
+      if (currentIdRef.current === track.id) {
+        audio.currentTime = 0
+        setCurrentTime(0)
+        audio.play().catch((error: unknown) => {
+          console.warn('[JetMusic] Lecture impossible :', error)
+        })
+        return
+      }
+      shuffleQueueRef.current = []
+      loadTrack(track, true)
+    },
+    [loadTrack]
+  )
+
+  const pickNextId = useCallback((auto: boolean): string | null => {
+    const list = tracksRef.current
+    if (!list.length) return null
+    const current = currentIdRef.current
+
+    if (shuffleRef.current) {
+      if (shuffleQueueRef.current.length === 0) {
+        if (auto && repeatRef.current === 'off') return null
+        shuffleQueueRef.current = shuffleArray(list.map((track) => track.id))
+      }
+      let nextId = shuffleQueueRef.current.shift() ?? null
+      // En fin de cycle, on évite de rejouer immédiatement le morceau courant.
+      if (nextId && nextId === current && list.length > 1) {
+        shuffleQueueRef.current.push(nextId)
+        nextId = shuffleQueueRef.current.shift() ?? nextId
+      }
+      return nextId
+    }
+
+    const index = list.findIndex((track) => track.id === current)
+    if (index === -1) return list[0].id
+    if (index + 1 < list.length) return list[index + 1].id
+    // Fin de liste : on boucle si répétition "tout" ou si l'utilisateur clique sur Suivant.
+    if (!auto || repeatRef.current === 'all') return list[0].id
+    return null
+  }, [])
+
+  const nextInternal = useCallback(
+    (auto: boolean) => {
+      const audio = audioRef.current
+      if (!audio) return
+      const current = currentIdRef.current
+
+      if (auto && repeatRef.current === 'one' && current) {
+        audio.currentTime = 0
+        setCurrentTime(0)
+        audio.play().catch(() => undefined)
+        return
+      }
+
+      const nextId = pickNextId(auto)
+      if (!nextId) {
+        setIsPlaying(false)
+        return
+      }
+      if (nextId === current) {
+        audio.currentTime = 0
+        setCurrentTime(0)
+        audio.play().catch(() => undefined)
+        return
+      }
+      const track = tracksRef.current.find((item) => item.id === nextId)
+      if (track) loadTrack(track, true)
+    },
+    [loadTrack, pickNextId]
+  )
+
+  const next = useCallback(() => nextInternal(false), [nextInternal])
+
+  const previous = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (!currentIdRef.current) return
+    if (audio.currentTime > 3) {
+      audio.currentTime = 0
+      setCurrentTime(0)
+      return
+    }
+    const list = tracksRef.current
+    if (!list.length) return
+    const current = currentIdRef.current
+
+    if (shuffleRef.current) {
+      const candidates = list.filter((track) => track.id !== current)
+      const pick = candidates.length
+        ? candidates[Math.floor(Math.random() * candidates.length)]
+        : list[0]
+      if (pick) loadTrack(pick, true)
+      return
+    }
+
+    const index = list.findIndex((track) => track.id === current)
+    const previousIndex = index <= 0 ? list.length - 1 : index - 1
+    const track = list[previousIndex]
+    if (track) loadTrack(track, true)
+  }, [loadTrack])
+
+  const seek = useCallback((time: number) => {
+    const audio = audioRef.current
+    if (!audio || !currentIdRef.current) return
+    const audioDuration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0
+    const max = durationRef.current || audioDuration
+    const clamped = max > 0 ? clamp(time, 0, max) : Math.max(0, time)
+    try {
+      audio.currentTime = clamped
+      setCurrentTime(clamped)
+    } catch {
+      // Position non encore accessible (métadonnées en cours de chargement).
+    }
+  }, [])
+
+  const setVolume = useCallback((value: number) => {
+    const clamped = clamp(value, 0, 1)
+    const audio = audioRef.current
+    if (audio) {
+      audio.volume = clamped
+      if (clamped > 0 && audio.muted) audio.muted = false
+    }
+    if (clamped > 0) setMutedState(false)
+    setVolumeState(clamped)
+  }, [])
+
+  const toggleMute = useCallback(() => {
+    const nextMuted = !mutedRef.current
+    mutedRef.current = nextMuted
+    const audio = audioRef.current
+    if (audio) audio.muted = nextMuted
+    setMutedState(nextMuted)
+  }, [])
+
+  const toggleShuffle = useCallback(() => {
+    const nextShuffle = !shuffleRef.current
+    shuffleRef.current = nextShuffle
+    shuffleQueueRef.current = nextShuffle
+      ? shuffleArray(tracksRef.current.map((track) => track.id).filter((id) => id !== currentIdRef.current))
+      : []
+    setShuffle(nextShuffle)
+  }, [])
+
+  const cycleRepeat = useCallback(() => {
+    const nextMode = REPEAT_ORDER[(REPEAT_ORDER.indexOf(repeatRef.current) + 1) % REPEAT_ORDER.length]
+    repeatRef.current = nextMode
+    setRepeat(nextMode)
+  }, [])
+
+  const toggleFavorite = useCallback((id: string) => {
+    setFavorites((previous) =>
+      previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]
+    )
+  }, [])
+
+  const isFavorite = useCallback((id: string) => favorites.includes(id), [favorites])
+
+  const toggleTheme = useCallback(() => {
+    setThemeMode((previous) => (previous === 'dark' ? 'light' : 'dark'))
+  }, [])
+
+  // --- Ajout de musique ---
+  const applyLibraryResult = useCallback(
+    (result: AddResult) => {
+      tracksRef.current = result.library.tracks
+      setTracks(result.library.tracks)
+      setFolders(result.library.folders)
+      if (result.added > 0) {
+        notify(
+          result.added > 1
+            ? `${result.added} morceaux ajoutés à la bibliothèque`
+            : '1 morceau ajouté à la bibliothèque',
+          'success'
+        )
+      } else {
+        notify('Aucun nouveau morceau trouvé.', 'info')
+      }
+      if (currentIdRef.current === null && result.library.tracks.length > 0) {
+        loadTrack(result.library.tracks[0], false, 0)
+      }
+    },
+    [loadTrack, notify]
+  )
+
+  const addPaths = useCallback(
+    async (paths: string[]) => {
+      const clean = paths.filter((item) => typeof item === 'string' && item.length > 0)
+      if (!clean.length) return
+      setAdding(true)
+      try {
+        const result = await window.api.addPaths(clean)
+        applyLibraryResult(result)
+      } catch (error) {
+        console.error('[JetMusic] addPaths', error)
+        notify("Impossible d'analyser les fichiers sélectionnés.", 'error')
+      } finally {
+        setAdding(false)
+      }
+    },
+    [applyLibraryResult, notify]
+  )
+
+  const addFolder = useCallback(async () => {
+    setAdding(true)
+    try {
+      const result = await window.api.addFolder()
+      if (result) applyLibraryResult(result)
+    } catch (error) {
+      console.error('[JetMusic] addFolder', error)
+      notify("Impossible d'analyser le dossier sélectionné.", 'error')
+    } finally {
+      setAdding(false)
+    }
+  }, [applyLibraryResult, notify])
+
+  // --- Événements audio (branchés une seule fois) ---
+  useEffect(() => {
+    const audio = new Audio()
+    audio.preload = 'metadata'
+    audio.volume = volumeRef.current
+    audio.muted = mutedRef.current
+    audioRef.current = audio
+
+    const onTimeUpdate = (): void => {
+      setCurrentTime(audio.currentTime)
+    }
+
+    const onLoadedMetadata = (): void => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        durationRef.current = audio.duration
+        setDuration(audio.duration)
+      }
+      const pending = pendingSeekRef.current
+      if (pending != null) {
+        pendingSeekRef.current = null
+        if (pending > 0) {
+          const maxDuration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : pending
+          const target = Math.max(0, Math.min(pending, maxDuration - 0.05))
+          if (target > 0) {
+            audio.currentTime = target
+            setCurrentTime(target)
+          }
+        }
+      }
+    }
+
+    const onDurationChange = (): void => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        durationRef.current = audio.duration
+        setDuration(audio.duration)
+      }
+    }
+
+    const onEnded = (): void => handlersRef.current.onEnded()
+    const onPlay = (): void => setIsPlaying(true)
+    const onPause = (): void => {
+      setIsPlaying(false)
+      persistRef.current()
+    }
+    const onError = (): void => {
+      if (audio.error && audio.error.code !== 1) handlersRef.current.onError()
+    }
+
+    audio.addEventListener('timeupdate', onTimeUpdate)
+    audio.addEventListener('loadedmetadata', onLoadedMetadata)
+    audio.addEventListener('durationchange', onDurationChange)
+    audio.addEventListener('ended', onEnded)
+    audio.addEventListener('play', onPlay)
+    audio.addEventListener('pause', onPause)
+    audio.addEventListener('error', onError)
+
+    return () => {
+      audio.pause()
+      audio.removeEventListener('timeupdate', onTimeUpdate)
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata)
+      audio.removeEventListener('durationchange', onDurationChange)
+      audio.removeEventListener('ended', onEnded)
+      audio.removeEventListener('play', onPlay)
+      audio.removeEventListener('pause', onPause)
+      audio.removeEventListener('error', onError)
+      audio.removeAttribute('src')
+      audio.load()
+      audioRef.current = null
+    }
+  }, [])
+
+  // --- Chargement initial de la bibliothèque ---
+  useEffect(() => {
+    let cancelled = false
+    window.api
+      .getLibrary()
+      .then((library) => {
+        if (cancelled) return
+        tracksRef.current = library.tracks
+        setTracks(library.tracks)
+        setFolders(library.folders)
+        setLibraryLoaded(true)
+        const saved = initialRef.current ?? {}
+        const resume = saved.currentId ? library.tracks.find((track) => track.id === saved.currentId) : undefined
+        const target = resume ?? library.tracks[0]
+        if (target) {
+          loadTrack(target, false, resume ? Math.max(0, saved.position ?? 0) : 0)
+        }
+        hydratedRef.current = true
+      })
+      .catch((error: unknown) => {
+        console.error('[JetMusic] getLibrary', error)
+        if (!cancelled) {
+          setLibraryLoaded(true)
+          hydratedRef.current = true
+          notify('Impossible de charger la bibliothèque.', 'error')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [loadTrack, notify])
+
+  // La file aléatoire est recalculée quand la bibliothèque change.
+  useEffect(() => {
+    shuffleQueueRef.current = []
+  }, [tracks])
+
+  // --- Persistance ---
+  persistRef.current = () => {
+    try {
+      const audio = audioRef.current
+      // Tant que les métadonnées du nouveau morceau ne sont pas chargées,
+      // c'est la position en attente qui fait foi.
+      const position = audio && audio.readyState > 0 ? audio.currentTime : (pendingSeekRef.current ?? currentTime)
+      const payload: StoredState = {
+        volume,
+        muted,
+        shuffle,
+        repeat,
+        favorites,
+        theme: themeMode,
+        currentId,
+        position: Number.isFinite(position) ? position : 0
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+    } catch {
+      // localStorage indisponible : on ignore.
+    }
+  }
+
+  useEffect(() => {
+    if (!hydratedRef.current) return
+    persistRef.current()
+  }, [volume, muted, shuffle, repeat, favorites, themeMode, currentId])
+
+  useEffect(() => {
+    const onBeforeUnload = (): void => persistRef.current()
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
+
+  // --- Thème : barre de titre native + color-scheme ---
+  useEffect(() => {
+    document.documentElement.style.colorScheme = themeMode
+    void window.api.setChromeTheme(themeMode)
+  }, [themeMode])
+
+  // --- Handlers frais pour les événements audio ---
+  handlersRef.current = {
+    onEnded: () => nextInternal(true),
+    onError: () => {
+      const id = currentIdRef.current
+      if (!id) return
+      const track = tracksRef.current.find((item) => item.id === id)
+      notify(`Impossible de lire « ${track?.title ?? 'ce morceau'} »`, 'error')
+      setIsPlaying(false)
+    }
+  }
+
+  // --- Media Session (touches multimédia du système) ---
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return
+    const session = navigator.mediaSession
+    try {
+      session.setActionHandler('play', () => {
+        audioRef.current?.play().catch(() => undefined)
+      })
+      session.setActionHandler('pause', () => {
+        audioRef.current?.pause()
+      })
+      session.setActionHandler('nexttrack', () => nextInternal(false))
+      session.setActionHandler('previoustrack', () => previous())
+      session.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') seek(details.seekTime)
+      })
+      session.setActionHandler('seekforward', () => seek((audioRef.current?.currentTime ?? 0) + 10))
+      session.setActionHandler('seekbackward', () => seek((audioRef.current?.currentTime ?? 0) - 10))
+    } catch {
+      // API Media Session partiellement supportée.
+    }
+    return () => {
+      try {
+        for (const action of [
+          'play',
+          'pause',
+          'nexttrack',
+          'previoustrack',
+          'seekto',
+          'seekforward',
+          'seekbackward'
+        ] as MediaSessionAction[]) {
+          session.setActionHandler(action, null)
+        }
+      } catch {
+        // ignoré
+      }
+    }
+  }, [nextInternal, previous, seek])
+
+  const currentTrack = useMemo(
+    () => (currentId ? (tracks.find((track) => track.id === currentId) ?? null) : null),
+    [currentId, tracks]
+  )
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return
+    const session = navigator.mediaSession
+    if (!currentTrack) {
+      session.metadata = null
+      session.playbackState = 'none'
+      return
+    }
+    session.metadata = new MediaMetadata({
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      album: currentTrack.album || 'JetMusic',
+      artwork: currentTrack.coverFile
+        ? [{ src: coverUrl(currentTrack.coverFile), sizes: '512x512' }]
+        : []
+    })
+    session.playbackState = isPlaying ? 'playing' : 'paused'
+  }, [currentTrack, isPlaying])
+
+  const value: PlayerContextValue = {
+    tracks,
+    folders,
+    libraryLoaded,
+    adding,
+    addFolder,
+    addPaths,
+    currentTrack,
+    isPlaying,
+    currentTime,
+    duration,
+    volume,
+    muted,
+    shuffle,
+    repeat,
+    togglePlay,
+    playTrack,
+    playFromStart,
+    next,
+    previous,
+    seek,
+    setVolume,
+    toggleMute,
+    toggleShuffle,
+    cycleRepeat,
+    favorites,
+    isFavorite,
+    toggleFavorite,
+    view,
+    setView,
+    themeMode,
+    toggleTheme,
+    toast,
+    dismissToast,
+    notify
+  }
+
+  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>
+}
+
+export function usePlayer(): PlayerContextValue {
+  const context = useContext(PlayerContext)
+  if (!context) throw new Error('usePlayer doit être utilisé dans <PlayerProvider>')
+  return context
+}
