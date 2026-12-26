@@ -11,6 +11,7 @@ import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded
 import VolumeUpRoundedIcon from '@mui/icons-material/VolumeUpRounded'
 import VolumeDownRoundedIcon from '@mui/icons-material/VolumeDownRounded'
 import VolumeOffRoundedIcon from '@mui/icons-material/VolumeOffRounded'
+import LyricsRoundedIcon from '@mui/icons-material/LyricsRounded'
 import { CoverArt } from './CoverArt'
 import { SeekSlider } from './SeekSlider'
 import { usePlayer } from '../state/PlayerContext'
@@ -78,7 +79,9 @@ export function MiniPlayer(): React.JSX.Element {
     repeat,
     cycleRepeat,
     isFavorite,
-    toggleFavorite
+    toggleFavorite,
+    lyricsOpen,
+    toggleLyrics
   } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
@@ -108,7 +111,7 @@ export function MiniPlayer(): React.JSX.Element {
         bgcolor: t.surface,
         border: `1px solid ${t.outline}`,
         display: 'grid',
-        gridTemplateColumns: 'minmax(190px, 1fr) minmax(330px, 1.5fr) minmax(150px, 1fr)',
+        gridTemplateColumns: 'minmax(220px, 1fr) minmax(330px, 1.5fr) minmax(150px, 1fr)',
         alignItems: 'center',
         columnGap: 2
       }}
@@ -143,6 +146,14 @@ export function MiniPlayer(): React.JSX.Element {
               t={t}
             >
               {favorite ? <FavoriteRoundedIcon fontSize="small" /> : <FavoriteBorderRoundedIcon fontSize="small" />}
+            </MiniIconButton>
+            <MiniIconButton
+              label={lyricsOpen ? 'Masquer les paroles' : 'Afficher les paroles'}
+              onClick={toggleLyrics}
+              active={lyricsOpen}
+              t={t}
+            >
+              <LyricsRoundedIcon fontSize="small" />
             </MiniIconButton>
           </>
         ) : (

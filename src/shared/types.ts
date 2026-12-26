@@ -33,10 +33,32 @@ export interface AddResult {
   added: number
 }
 
+export type LyricsSource = 'manual' | 'embedded' | 'lrclib' | 'musixmatch' | 'none'
+
+export interface LyricsLine {
+  /** Temps en secondes si la ligne est synchronisée, sinon `null`. */
+  time: number | null
+  text: string
+}
+
+export interface LyricsResult {
+  source: LyricsSource
+  synced: boolean
+  lines: LyricsLine[]
+  instrumental?: boolean
+  /** Message explicatif quand aucune parole n'est affichée. */
+  message?: string
+  /** Texte brut d'origine pour les paroles manuelles (édition). */
+  raw?: string
+}
+
 export interface JetMusicApi {
   getLibrary: () => Promise<Library>
   addFolder: () => Promise<AddResult | null>
   addPaths: (paths: string[]) => Promise<AddResult>
   getPathForFile: (file: File) => string
   setChromeTheme: (mode: ThemeMode) => Promise<void>
+  getLyrics: (trackId: string, options?: { refresh?: boolean }) => Promise<LyricsResult>
+  saveManualLyrics: (trackId: string, text: string) => Promise<LyricsResult>
+  clearManualLyrics: (trackId: string) => Promise<LyricsResult>
 }

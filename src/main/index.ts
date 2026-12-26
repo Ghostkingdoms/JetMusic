@@ -4,6 +4,7 @@ import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { addPathsToLibrary, loadLibrary } from './library'
+import { clearManualLyrics, emptyLyrics, getLyricsForTrack, saveManualLyrics } from './lyrics'
 import type { ThemeMode } from '../shared/types'
 
 const AUDIO_MIME: Record<string, string> = {
@@ -157,6 +158,23 @@ function registerIpcHandlers(): void {
       : await dialog.showOpenDialog(options)
     if (result.canceled || !result.filePaths.length) return null
     return addPathsToLibrary(result.filePaths)
+  })
+
+  ipcMain.handle('lyrics:get', (_event, trackId: unknown, options: unknown) => {
+    if (typeof trackId !== 'string') return emptyLyrics()
+    const refresh =
+      Boolean(options) && typeof options === 'object' && (options as { refresh?: unknown }).refresh === true
+    return getLyricsForTrack(trackId, refresh)
+  })
+
+  ipcMain.handle('lyrics:save-manual', (_event, trackId: unknown, text: unknown) => {
+    if (typeof trackId !== 'string' || typeof text !== 'string') return emptyLyrics()
+    return saveManualLyrics(trackId, text)
+  })
+
+  ipcMain.handle('lyrics:clear-manual', (_event, trackId: unknown) => {
+    if (typeof trackId !== 'string') return emptyLyrics()
+    return clearManualLyrics(trackId)
   })
 
   ipcMain.handle('window:set-theme', (event, mode: unknown) => {

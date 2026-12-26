@@ -4,6 +4,7 @@ import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded'
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import QueueMusicRoundedIcon from '@mui/icons-material/QueueMusicRounded'
+import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import { usePlayer, type View } from '../state/PlayerContext'
 import { getTonal } from '../theme'
 
@@ -11,11 +12,12 @@ const NAV_ITEMS: { view: View; label: string; icon: React.JSX.Element }[] = [
   { view: 'now', label: 'Lecture', icon: <GraphicEqRoundedIcon /> },
   { view: 'library', label: 'Bibliothèque', icon: <LibraryMusicRoundedIcon /> },
   { view: 'favorites', label: 'Favoris', icon: <FavoriteBorderRoundedIcon /> },
+  { view: 'queue', label: 'File d’attente', icon: <FormatListBulletedRoundedIcon /> },
   { view: 'playlists', label: 'Playlists', icon: <QueueMusicRoundedIcon /> }
 ]
 
 export function Sidebar(): React.JSX.Element {
-  const { view, setView, tracks, favorites, playlists } = usePlayer()
+  const { view, setView, tracks, favorites, playlists, queue } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
 
@@ -23,6 +25,7 @@ export function Sidebar(): React.JSX.Element {
     now: null,
     library: tracks.length,
     favorites: favorites.length,
+    queue: queue.length,
     playlists: playlists.length
   }
 

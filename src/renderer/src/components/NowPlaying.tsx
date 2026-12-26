@@ -3,8 +3,10 @@ import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import { CoverArt } from './CoverArt'
 import { JetLogo } from './JetLogo'
 import { SeekSlider } from './SeekSlider'
+import { LyricsPanel } from './LyricsPanel'
 import { usePlayer } from '../state/PlayerContext'
 import { getTonal } from '../theme'
+import { HERO_TITLE_FONT_SIZE } from '../lib/typography'
 import { mixRgb, rgba, useCoverPalette, type CoverPalette, type RGB } from '../lib/coverPalette'
 
 /** Pochette agrandie : environ 38 % de la hauteur de fenêtre, bornée pour les petits écrans. */
@@ -128,7 +130,7 @@ function EmptyHero(): React.JSX.Element {
 }
 
 export function NowPlaying(): React.JSX.Element {
-  const { currentTrack } = usePlayer()
+  const { currentTrack, lyricsOpen } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
   const palette = useCoverPalette(currentTrack?.coverFile ?? null)
@@ -146,14 +148,17 @@ export function NowPlaying(): React.JSX.Element {
     <Box
       sx={{
         height: '100%',
-        overflowY: 'auto',
+        overflowY: lyricsOpen ? 'hidden' : 'auto',
         display: 'flex',
         px: { xs: 2, md: 4 },
-        py: 'clamp(14px, 2.6vh, 28px)',
+        py: lyricsOpen ? 'clamp(12px, 2.4vh, 24px)' : 'clamp(14px, 2.6vh, 28px)',
         background,
         transition: 'background 500ms ease'
       }}
     >
+      {lyricsOpen ? (
+        <LyricsPanel key={currentTrack.id} track={currentTrack} isDark={isDark} />
+      ) : (
       <Box
         sx={{
           margin: 'auto',
@@ -195,7 +200,7 @@ export function NowPlaying(): React.JSX.Element {
             title={currentTrack.title}
             noWrap
             sx={{
-              fontSize: 'clamp(28px, 5vh, 44px)',
+              fontSize: HERO_TITLE_FONT_SIZE,
               fontWeight: 800,
               letterSpacing: '-0.03em',
               lineHeight: 1.12,
@@ -242,6 +247,7 @@ export function NowPlaying(): React.JSX.Element {
           <SeekSlider />
         </Box>
       </Box>
+      )}
     </Box>
   )
 }

@@ -7,6 +7,7 @@ import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import type { Track } from '../../../shared/types'
 import { CoverArt } from './CoverArt'
+import { TrackActionsMenu } from './TrackActionsMenu'
 import { usePlayer } from '../state/PlayerContext'
 import { formatTime } from '../lib/format'
 import { getTonal } from '../theme'
@@ -188,6 +189,8 @@ export function TrackRow({ track, index, queue, onRemove }: TrackRowProps): Reac
           </IconButton>
         </Tooltip>
       )}
+
+      <TrackActionsMenu track={track} queue={queue} />
     </Box>
   )
 }
