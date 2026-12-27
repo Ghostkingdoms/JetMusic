@@ -12,3 +12,30 @@ a,
 input {
   -webkit-app-region: no-drag;
 }
+
+/* Fenêtre « épingle » : fond transparent, carte déplaçable, HUD révélé au survol. */
+html.pin-window,
+body.pin-window,
+body.pin-window #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+/* Aucune zone `-webkit-app-region: drag` ici : sur Windows, une région de
+   glissement est traitée comme un cadre non-client et ne reçoit plus les
+   survols. Le déplacement de la carte passe par `startPinDrag` (IPC). */
+.pin-card {
+  user-select: none;
+  touch-action: none;
+}
+
+.pin-card .pin-hud {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pin-root:hover .pin-hud,
+.pin-root:focus-within .pin-hud {
+  opacity: 1;
+  pointer-events: auto;
+}

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import type { AddResult, Playlist, RepeatMode, ThemeMode, Track } from '../../../shared/types'
+import type { AddResult, LibrarySort, PinState, Playlist, RepeatMode, ThemeMode, Track } from '../../../shared/types'
 import { audioUrl, coverUrl, shuffleArray } from '../lib/format'
 
 export type View = 'now' | 'library' | 'favorites' | 'queue' | 'playlists'
@@ -46,6 +46,8 @@ interface PlayerContextValue {
   next: () => void
   previous: () => void
   seek: (time: number) => void
+  /** Avance ou recule de `delta` secondes par rapport à la position courante. */
+  seekBy: (delta: number) => void
   setVolume: (value: number) => void
   toggleMute: () => void
   toggleShuffle: () => void
@@ -85,6 +87,9 @@ interface PlayerContextValue {
   // Interface
   view: View
   setView: (view: View) => void
+  /** Critère de tri de la bibliothèque (titre A→Z par défaut). */
+  librarySort: LibrarySort
+  setLibrarySort: (sort: LibrarySort) => void
   themeMode: ThemeMode
   toggleTheme: () => void
   toast: ToastMessage | null
@@ -103,10 +108,18 @@ interface StoredState {
   position?: number
   playlists?: Playlist[]
   queue?: string[]
+  librarySort?: LibrarySort
 }
 
 const STORAGE_KEY = 'jetmusic:state:v1'
 const REPEAT_ORDER: RepeatMode[] = ['off', 'all', 'one']
+const LIBRARY_SORTS: LibrarySort[] = ['title', 'artist', 'album', 'duration', 'added']
+
+function sanitizeLibrarySort(value: unknown): LibrarySort {
+  return typeof value === 'string' && LIBRARY_SORTS.includes(value as LibrarySort)
+    ? (value as LibrarySort)
+    : 'title'
+}
 
 function readStoredState(): StoredState {
   try {
@@ -191,6 +204,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   const [queue, setQueueState] = useState<string[]>(() =>
     Array.isArray(initial.queue) ? initial.queue.filter((id) => typeof id === 'string') : []
   )
+  const [librarySort, setLibrarySortState] = useState<LibrarySort>(() => sanitizeLibrarySort(initial.librarySort))
 
   // --- Bibliothèque ---
   const [tracks, setTracks] = useState<Track[]>([])
@@ -560,6 +574,16 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     }
   }, [])
 
+  const seekBy = useCallback(
+    (delta: number) => {
+      const audio = audioRef.current
+      if (!audio || !currentIdRef.current) return
+      const base = Number.isFinite(audio.currentTime) ? audio.currentTime : 0
+      seek(base + delta)
+    },
+    [seek]
+  )
+
   const setVolume = useCallback((value: number) => {
     const clamped = clamp(value, 0, 1)
     const audio = audioRef.current
@@ -717,6 +741,10 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   const setView = useCallback((next: View) => {
     setViewState(next)
     setActivePlaylistId(null)
+  }, [])
+
+  const setLibrarySort = useCallback((sort: LibrarySort) => {
+    setLibrarySortState(sanitizeLibrarySort(sort))
   }, [])
 
   const toggleTheme = useCallback(() => {
@@ -920,7 +948,8 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
         currentId,
         position: Number.isFinite(position) ? position : 0,
         playlists,
-        queue
+        queue,
+        librarySort
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     } catch {
@@ -931,7 +960,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   useEffect(() => {
     if (!hydratedRef.current) return
     persistRef.current()
-  }, [volume, muted, shuffle, repeat, favorites, themeMode, currentId, playlists, queue])
+  }, [volume, muted, shuffle, repeat, favorites, themeMode, currentId, playlists, queue, librarySort])
 
   useEffect(() => {
     const onBeforeUnload = (): void => persistRef.current()
@@ -1002,6 +1031,40 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     [currentId, tracks]
   )
 
+  // --- Commandes envoyées depuis la fenêtre « épingle » ---
+  useEffect(() => {
+    return window.api.onPinCommand((command) => {
+      if (command === 'toggle-play') togglePlay()
+      else if (command === 'next') next()
+      else if (command === 'previous') previous()
+    })
+  }, [next, previous, togglePlay])
+
+  // --- Instantané pour la fenêtre « épingle » ---
+  const pinState = useMemo<PinState>(
+    () => ({
+      track: currentTrack
+        ? {
+            title: currentTrack.title,
+            artist: currentTrack.artist,
+            album: currentTrack.album,
+            coverFile: currentTrack.coverFile
+          }
+        : null,
+      isPlaying,
+      currentTime,
+      duration,
+      volume,
+      muted,
+      theme: themeMode
+    }),
+    [currentTrack, isPlaying, currentTime, duration, volume, muted, themeMode]
+  )
+
+  useEffect(() => {
+    window.api.updatePinState(pinState)
+  }, [pinState])
+
   useEffect(() => {
     if (!('mediaSession' in navigator)) return
     const session = navigator.mediaSession
@@ -1042,6 +1105,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     next,
     previous,
     seek,
+    seekBy,
     setVolume,
     toggleMute,
     toggleShuffle,
@@ -1069,6 +1133,8 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     openPlaylist,
     view,
     setView,
+    librarySort,
+    setLibrarySort,
     themeMode,
     toggleTheme,
     toast,

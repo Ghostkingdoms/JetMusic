@@ -1,5 +1,25 @@
 export type ThemeMode = 'light' | 'dark'
 export type RepeatMode = 'off' | 'all' | 'one'
+export type LibrarySort = 'title' | 'artist' | 'album' | 'duration' | 'added'
+export type PinCommand = 'toggle-play' | 'next' | 'previous'
+
+export interface PinTrackState {
+  title: string
+  artist: string
+  album: string
+  coverFile: string | null
+}
+
+/** Instantané affiché par la fenêtre « épingle » (mini-lecteur toujours visible). */
+export interface PinState {
+  track: PinTrackState | null
+  isPlaying: boolean
+  currentTime: number
+  duration: number
+  volume: number
+  muted: boolean
+  theme: ThemeMode
+}
 
 export interface Track {
   id: string
@@ -61,4 +81,13 @@ export interface JetMusicApi {
   getLyrics: (trackId: string, options?: { refresh?: boolean }) => Promise<LyricsResult>
   saveManualLyrics: (trackId: string, text: string) => Promise<LyricsResult>
   clearManualLyrics: (trackId: string) => Promise<LyricsResult>
+  enterPin: () => void
+  exitPin: () => void
+  startPinDrag: () => void
+  endPinDrag: () => void
+  getPinState: () => Promise<PinState | null>
+  updatePinState: (state: PinState) => void
+  onPinState: (callback: (state: PinState) => void) => () => void
+  sendPinCommand: (command: PinCommand) => void
+  onPinCommand: (callback: (command: PinCommand) => void) => () => void
 }

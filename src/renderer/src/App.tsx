@@ -30,25 +30,138 @@ function hasDraggedFiles(event: React.DragEvent): boolean {
 }
 
 function AppShell(): React.JSX.Element {
-  const { view, addPaths, toast, dismissToast, togglePlay } = usePlayer()
+  const {
+    view,
+    currentTrack,
+    addPaths,
+    toast,
+    dismissToast,
+    togglePlay,
+    seekBy,
+    toggleLyrics,
+    toggleShuffle,
+    cycleRepeat
+  } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
 
   const [dragActive, setDragActive] = useState(false)
   const dragDepthRef = useRef(0)
 
-  // Raccourci clavier : Espace = lecture / pause (hors champs de saisie et boutons).
+  // Raccourcis clavier de l'écran Lecture :
+  // Espace = lecture/pause, ←/→ = ±5 s (maintenir pour répéter), L = paroles,
+  // A = aléatoire, R = répétition. Espace reste global hors champs de saisie.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.code !== 'Space' || event.repeat) return
-      const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, [contenteditable="true"], button, [role="button"], a')) return
-      event.preventDefault()
-      togglePlay()
+    let holdDirection: -1 | 1 | null = null
+    let holdDelay: number | null = null
+    let holdInterval: number | null = null
+
+    const stopHold = (): void => {
+      if (holdDelay !== null) {
+        window.clearTimeout(holdDelay)
+        holdDelay = null
+      }
+      if (holdInterval !== null) {
+        window.clearInterval(holdInterval)
+        holdInterval = null
+      }
+      holdDirection = null
     }
+
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false
+      return Boolean(
+        target.closest(
+          'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="textbox"], [role="slider"]'
+        )
+      )
+    }
+
+    const hasBlockingOverlay = (): boolean =>
+      Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target
+      const editable = isEditableTarget(target)
+      const isSpace = event.code === 'Space' || event.key === ' '
+
+      if (isSpace) {
+        if (event.repeat) return
+        if (view === 'now') {
+          if (editable || hasBlockingOverlay()) return
+        } else if (
+          target instanceof HTMLElement &&
+          target.closest('input, textarea, [contenteditable="true"], button, [role="button"], a')
+        ) {
+          return
+        }
+        event.preventDefault()
+        togglePlay()
+        return
+      }
+
+      if (view !== 'now' || editable || hasBlockingOverlay()) return
+      const key = event.key
+
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const direction: -1 | 1 = key === 'ArrowRight' ? 1 : -1
+        if (event.repeat && holdDirection === direction) {
+          event.preventDefault()
+          return
+        }
+        event.preventDefault()
+        stopHold()
+        holdDirection = direction
+        seekBy(direction * 5)
+        holdDelay = window.setTimeout(() => {
+          holdDelay = null
+          if (holdDirection !== direction) return
+          holdInterval = window.setInterval(() => {
+            if (holdDirection === direction) seekBy(direction * 5)
+          }, 150)
+        }, 350)
+        return
+      }
+
+      if (event.repeat) return
+
+      if (key === 'l' || key === 'L') {
+        if (!currentTrack) return
+        event.preventDefault()
+        toggleLyrics()
+        return
+      }
+      if (key === 'a' || key === 'A') {
+        event.preventDefault()
+        toggleShuffle()
+        return
+      }
+      if (key === 'r' || key === 'R') {
+        event.preventDefault()
+        cycleRepeat()
+      }
+    }
+
+    const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      const direction: -1 | 1 = event.key === 'ArrowRight' ? 1 : -1
+      if (holdDirection === direction) {
+        event.preventDefault()
+        stopHold()
+      }
+    }
+
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [togglePlay])
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', stopHold)
+    return () => {
+      stopHold()
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', stopHold)
+    }
+  }, [view, currentTrack, togglePlay, seekBy, toggleLyrics, toggleShuffle, cycleRepeat])
 
   const onDragEnter = (event: React.DragEvent<HTMLDivElement>): void => {
     if (!hasDraggedFiles(event)) return

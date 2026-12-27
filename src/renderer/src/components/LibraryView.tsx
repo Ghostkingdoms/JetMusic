@@ -5,6 +5,8 @@ import {
   CircularProgress,
   IconButton,
   InputBase,
+  MenuItem,
+  Select,
   Typography,
   alpha,
   useTheme
@@ -16,12 +18,65 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded'
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
+import SortRoundedIcon from '@mui/icons-material/SortRounded'
 import { TrackRow } from './TrackRow'
 import { usePlayer } from '../state/PlayerContext'
 import { formatTotalDuration, pluralize } from '../lib/format'
 import { getTonal, type TonalTokens } from '../theme'
+import type { LibrarySort, Track } from '../../../shared/types'
 
 type Variant = 'library' | 'favorites'
+
+const LIBRARY_SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
+  { value: 'title', label: 'Titre (A→Z)' },
+  { value: 'artist', label: 'Artiste (A→Z)' },
+  { value: 'album', label: 'Album (A→Z)' },
+  { value: 'duration', label: 'Durée (croissante)' },
+  { value: 'added', label: 'Ordre d’ajout' }
+]
+
+const titleCollator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true })
+
+function compareText(a: string, b: string): number {
+  return titleCollator.compare(a, b)
+}
+
+function sortTracks(tracks: Track[], sort: LibrarySort): Track[] {
+  if (sort === 'added') return [...tracks]
+  const list = [...tracks]
+  const byTitle = (a: Track, b: Track): number =>
+    compareText(a.title, b.title) || compareText(a.artist, b.artist) || compareText(a.fileName, b.fileName)
+
+  switch (sort) {
+    case 'artist':
+      list.sort(
+        (a, b) =>
+          compareText(a.artist, b.artist) ||
+          compareText(a.album, b.album) ||
+          byTitle(a, b)
+      )
+      break
+    case 'album':
+      list.sort(
+        (a, b) =>
+          compareText(a.album || '', b.album || '') ||
+          compareText(a.artist, b.artist) ||
+          byTitle(a, b)
+      )
+      break
+    case 'duration': {
+      const durationOf = (track: Track): number =>
+        Number.isFinite(track.duration) && track.duration > 0 ? track.duration : Number.POSITIVE_INFINITY
+      list.sort((a, b) => durationOf(a) - durationOf(b) || byTitle(a, b))
+      break
+    }
+    case 'title':
+    default:
+      list.sort(byTitle)
+      break
+  }
+  return list
+}
 
 interface EmptyListProps {
   variant: Variant
@@ -102,7 +157,7 @@ function EmptyList({ variant, hasQuery, t }: EmptyListProps): React.JSX.Element 
 }
 
 export function LibraryView({ variant }: { variant: Variant }): React.JSX.Element {
-  const { tracks, favorites, playFromStart } = usePlayer()
+  const { tracks, favorites, playFromStart, librarySort, setLibrarySort } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
   const [query, setQuery] = useState('')
@@ -112,16 +167,17 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
     () => (variant === 'library' ? tracks : tracks.filter((track) => favoriteSet.has(track.id))),
     [variant, tracks, favoriteSet]
   )
+  const sortedSource = useMemo(() => sortTracks(source, librarySort), [source, librarySort])
 
   const normalizedQuery = query.trim().toLowerCase()
   const visible = useMemo(() => {
-    if (!normalizedQuery) return source
-    return source.filter((track) =>
+    if (!normalizedQuery) return sortedSource
+    return sortedSource.filter((track) =>
       [track.title, track.artist, track.album, track.fileName].some((value) =>
         value.toLowerCase().includes(normalizedQuery)
       )
     )
-  }, [source, normalizedQuery])
+  }, [sortedSource, normalizedQuery])
 
   const visibleIds = useMemo(() => visible.map((track) => track.id), [visible])
 
@@ -134,15 +190,19 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
   const overline = variant === 'library' ? 'Votre collection' : 'Vos coups de cœur'
 
   return (
-    <Box sx={{ height: '100%', overflowY: 'auto', px: { xs: 2.5, md: 4 }, py: 3.25 }}>
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <Box
+        data-testid="library-header"
         sx={{
+          flexShrink: 0,
+          px: { xs: 2.5, md: 4 },
+          pt: 3.25,
+          pb: 2.5,
           display: 'flex',
           alignItems: 'flex-end',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: 2,
-          mb: 2.5
+          gap: 2
         }}
       >
         <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
@@ -212,6 +272,53 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
               </IconButton>
             )}
           </Box>
+          <Box
+            sx={{
+              height: 42,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.5,
+              pl: 1.5,
+              pr: 0.75,
+              borderRadius: '999px',
+              bgcolor: t.surface,
+              border: `1px solid ${t.outline}`
+            }}
+          >
+            <SortRoundedIcon sx={{ fontSize: 19, color: t.textVariant, flexShrink: 0 }} />
+            <Select
+              value={librarySort}
+              onChange={(event) => setLibrarySort(event.target.value as LibrarySort)}
+              variant="standard"
+              disableUnderline
+              SelectDisplayProps={{ 'aria-label': 'Trier les morceaux' }}
+              sx={{
+                fontSize: 13.5,
+                fontWeight: 600,
+                color: t.text,
+                '& .MuiSelect-select': {
+                  py: 0,
+                  pl: 0.25,
+                  pr: '22px !important',
+                  minHeight: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  '&:focus': { bgcolor: 'transparent' }
+                },
+                '& .MuiSelect-icon': {
+                  color: t.textVariant,
+                  right: 0,
+                  fontSize: 20
+                }
+              }}
+            >
+              {LIBRARY_SORT_OPTIONS.map((option) => (
+                <MenuItem key={option.value} value={option.value} sx={{ fontSize: 13.5 }}>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </Box>
           <Button
             variant="contained"
             disabled={!visible.length}
@@ -227,24 +334,35 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
         </Box>
       </Box>
 
-      {visible.length > 0 ? (
-        <Box
-          sx={{
-            borderRadius: '24px',
-            bgcolor: alpha(t.surface, 0.88),
-            border: `1px solid ${t.outline}`,
-            overflow: 'hidden'
-          }}
-        >
-          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-            {visible.map((track, index) => (
-              <TrackRow key={track.id} track={track} index={index} queue={visibleIds} />
-            ))}
+      <Box
+        data-testid="library-scroll"
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          px: { xs: 2.5, md: 4 },
+          pb: 3.25
+        }}
+      >
+        {visible.length > 0 ? (
+          <Box
+            sx={{
+              borderRadius: '24px',
+              bgcolor: alpha(t.surface, 0.88),
+              border: `1px solid ${t.outline}`,
+              overflow: 'hidden'
+            }}
+          >
+            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {visible.map((track, index) => (
+                <TrackRow key={track.id} track={track} index={index} queue={visibleIds} />
+              ))}
+            </Box>
           </Box>
-        </Box>
-      ) : (
-        <EmptyList variant={variant} hasQuery={Boolean(normalizedQuery)} t={t} />
-      )}
+        ) : (
+          <EmptyList variant={variant} hasQuery={Boolean(normalizedQuery)} t={t} />
+        )}
+      </Box>
     </Box>
   )
 }

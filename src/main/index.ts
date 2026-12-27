@@ -1,11 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, screen, shell } from 'electron'
 import { createReadStream, promises as fs } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { addPathsToLibrary, loadLibrary } from './library'
 import { clearManualLyrics, emptyLyrics, getLyricsForTrack, saveManualLyrics } from './lyrics'
-import type { ThemeMode } from '../shared/types'
+import type { PinCommand, PinState, ThemeMode } from '../shared/types'
 
 const AUDIO_MIME: Record<string, string> = {
   '.mp3': 'audio/mpeg',
@@ -31,6 +31,8 @@ const CHROME_COLORS: Record<ThemeMode, { color: string; symbolColor: string }> =
 }
 
 const TITLE_BAR_HEIGHT = 56
+/** La fenêtre « épingle » est une petite carte carrée sans cadre (cover 164 px + marge de 14 px). */
+const PIN_WINDOW_SIZE = 192
 
 /** Icônes de l'application (variantes sombre / claire du logo Note-jet). */
 function themedIconPath(mode: ThemeMode): string {
@@ -177,6 +179,46 @@ function registerIpcHandlers(): void {
     return clearManualLyrics(trackId)
   })
 
+  const fromMain = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
+    Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents)
+  const fromPin = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
+    Boolean(pinWindow && !pinWindow.isDestroyed() && event.sender === pinWindow.webContents)
+
+  ipcMain.on('pin:enter', (event) => {
+    if (fromMain(event)) openPinWindow()
+  })
+
+  ipcMain.on('pin:exit', (event) => {
+    if (fromPin(event)) closePinWindow()
+  })
+
+  ipcMain.on('pin:drag-start', (event) => {
+    if (fromPin(event)) startPinDrag()
+  })
+
+  ipcMain.on('pin:drag-end', (event) => {
+    if (fromPin(event)) stopPinDrag()
+  })
+
+  ipcMain.handle('pin:get-state', (event) => (fromPin(event) ? pinState : null))
+
+  ipcMain.on('pin:state', (event, state: unknown) => {
+    if (!fromMain(event) || !state || typeof state !== 'object') return
+    pinState = state as PinState
+    if (pinWindow && !pinWindow.isDestroyed()) {
+      pinWindow.webContents.send('pin:state', pinState)
+    }
+  })
+
+  ipcMain.on('pin:command', (event, command: unknown) => {
+    if (!fromPin(event)) return
+    if (command !== 'toggle-play' && command !== 'next' && command !== 'previous') return
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const pinCommand: PinCommand = command
+      mainWindow.webContents.send('pin:command', pinCommand)
+    }
+  })
+
   ipcMain.handle('window:set-theme', (event, mode: unknown) => {
     const theme: ThemeMode = mode === 'light' ? 'light' : 'dark'
     const window = BrowserWindow.fromWebContents(event.sender)
@@ -201,6 +243,117 @@ function registerIpcHandlers(): void {
 }
 
 let mainWindow: BrowserWindow | null = null
+let pinWindow: BrowserWindow | null = null
+let pinState: PinState | null = null
+let pinDragTimer: NodeJS.Timeout | null = null
+let isQuitting = false
+
+function stopPinDrag(): void {
+  if (pinDragTimer !== null) {
+    clearInterval(pinDragTimer)
+    pinDragTimer = null
+  }
+}
+
+/** Déplace l'épingle en suivant le curseur système (pas de zone drag CSS : le HUD au survol reste réactif). */
+function startPinDrag(): void {
+  const pin = pinWindow
+  if (!pin || pin.isDestroyed()) return
+  stopPinDrag()
+  const startCursor = screen.getCursorScreenPoint()
+  const [startX, startY] = pin.getPosition()
+  pinDragTimer = setInterval(() => {
+    if (!pinWindow || pinWindow.isDestroyed()) {
+      stopPinDrag()
+      return
+    }
+    const cursor = screen.getCursorScreenPoint()
+    pinWindow.setPosition(startX + (cursor.x - startCursor.x), startY + (cursor.y - startCursor.y))
+  }, 16)
+}
+
+function openPinWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (pinWindow && !pinWindow.isDestroyed()) {
+    if (pinWindow.isVisible()) pinWindow.focus()
+    return
+  }
+
+  const bounds = mainWindow.getBounds()
+  const { workArea } = screen.getDisplayMatching(bounds)
+  const margin = 20
+  const x = Math.min(
+    Math.max(bounds.x + bounds.width - PIN_WINDOW_SIZE - margin, workArea.x + 8),
+    workArea.x + workArea.width - PIN_WINDOW_SIZE - 8
+  )
+  const y = Math.min(
+    Math.max(bounds.y + margin, workArea.y + 8),
+    workArea.y + workArea.height - PIN_WINDOW_SIZE - 8
+  )
+
+  const pin = new BrowserWindow({
+    x,
+    y,
+    width: PIN_WINDOW_SIZE,
+    height: PIN_WINDOW_SIZE,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    title: 'JetMusic — épingle',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      backgroundThrottling: false
+    }
+  })
+  pinWindow = pin
+  pin.setAlwaysOnTop(true, 'floating')
+
+  pin.once('ready-to-show', () => {
+    if (pin.isDestroyed()) return
+    pin.show()
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+  })
+
+  pin.on('closed', () => {
+    if (pinWindow === pin) pinWindow = null
+    stopPinDrag()
+    if (isQuitting) return
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  })
+
+  pin.webContents.setWindowOpenHandler((details) => {
+    void shell.openExternal(details.url)
+    return { action: 'deny' }
+  })
+
+  pin.webContents.on('did-fail-load', (_event, _code, _desc, _url, isMainFrame) => {
+    if (isMainFrame && !pin.isDestroyed()) pin.close()
+  })
+
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    void pin.loadURL(`${process.env['ELECTRON_RENDERER_URL']}?mode=pin`)
+  } else {
+    void pin.loadFile(join(__dirname, '../renderer/index.html'), { query: { mode: 'pin' } })
+  }
+}
+
+function closePinWindow(): void {
+  if (pinWindow && !pinWindow.isDestroyed()) pinWindow.close()
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -221,7 +374,8 @@ function createWindow(): void {
     },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      backgroundThrottling: false
     }
   })
 
@@ -231,6 +385,7 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null
+    if (pinWindow && !pinWindow.isDestroyed()) pinWindow.close()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -259,6 +414,10 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+app.on('before-quit', () => {
+  isQuitting = true
 })
 
 app.on('window-all-closed', () => {

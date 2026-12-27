@@ -1,6 +1,6 @@
 # JetMusic
 
-**Version 3.0.0**
+**Version 3.1.0**
 
 Lecteur de musique local pour ordinateur, à l'esthétique **Material You** (verte, claire/sombre) et inspiré des interfaces de streaming modernes. Application de bureau **Electron + React + TypeScript**, pensée pour Windows d'abord, avec une déclinaison Android prévue plus tard.
 
@@ -12,6 +12,10 @@ Lecteur de musique local pour ordinateur, à l'esthétique **Material You** (ver
 <p>
   <img src="docs/screenshots/lecture-sombre.png" alt="Vue Lecture en thème sombre, fond dégradé issu de la pochette" width="49%" />
   <img src="docs/screenshots/lecture-clair.png" alt="Vue Lecture en thème clair, fond dégradé issu de la pochette" width="49%" />
+</p>
+<p>
+  <img src="docs/screenshots/epingle-sombre.png" alt="Fenêtre épingle compacte : pochette seule, puis HUD de lecture révélé au survol" width="22%" />
+  <img src="docs/screenshots/epingle-clair.png" alt="Fenêtre épingle compacte en thème clair" width="22%" />
 </p>
 <p>
   <img src="docs/screenshots/file-attente-sombre.png" alt="File d'attente réorganisable par glisser-déposer" width="49%" />
@@ -28,10 +32,10 @@ Lecteur de musique local pour ordinateur, à l'esthétique **Material You** (ver
 
 ## Télécharger
 
-### Dernière version — v3.0.0
+### Dernière version — v3.1.0
 
 - [**Dernière version (Latest)**](https://github.com/Ghostkingdoms/JetMusic/releases/latest) : la page « Latest » de GitHub Releases pointe toujours vers la version la plus récente.
-- Installateur Windows : [**jetmusic-3.0.0-setup.exe**](https://github.com/Ghostkingdoms/JetMusic/releases/latest/download/jetmusic-3.0.0-setup.exe)
+- Installateur Windows : [**jetmusic-3.1.0-setup.exe**](https://github.com/Ghostkingdoms/JetMusic/releases/latest/download/jetmusic-3.1.0-setup.exe)
 
 ### Versions précédentes
 
@@ -39,10 +43,17 @@ Les versions antérieures restent disponibles dans la section [**Previous versio
 
 | Version | Statut | Installateur Windows |
 | --- | --- | --- |
-| **v3.0.0** | **Latest** — file d'attente, paroles, menu morceau | [jetmusic-3.0.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.0.0/jetmusic-3.0.0-setup.exe) |
+| **v3.1.0** | **Latest** — raccourcis Lecture, tri de la bibliothèque, fenêtre épingle | [jetmusic-3.1.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.1.0/jetmusic-3.1.0-setup.exe) |
+| v3.0.0 | Version précédente — file d'attente, paroles, menu morceau | [jetmusic-3.0.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.0.0/jetmusic-3.0.0-setup.exe) |
 | v2.0.0 | Version précédente — logo Note-jet, fond dynamique, playlists | [jetmusic-2.0.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v2.0.0/jetmusic-2.0.0-setup.exe) |
 
 > JetMusic n'étant pas signé par un certificat commercial, Windows SmartScreen peut afficher un avertissement au premier lancement de l'installateur (« Informations complémentaires » → « Exécuter quand même »).
+
+## Nouveautés de la v3.1
+
+- **Raccourcis clavier de l'écran Lecture** : sur la vue Lecture, `Espace` met en lecture/pause, `←` / `→` reculent ou avancent de 5 secondes (maintenir la touche pour répéter le saut), `L` affiche ou masque les paroles, `A` active/désactive la lecture aléatoire et `R` fait défiler les modes de répétition (désactivée → toute la file → un morceau). Ces raccourcis sont ignorés dans les champs de saisie, les curseurs et les dialogues ; `Espace` reste global hors champs de saisie et boutons sur les autres vues.
+- **Tri de la bibliothèque et en-tête fixe** : un sélecteur permet de trier la collection par **Titre (A→Z)** (par défaut), **Artiste (A→Z)**, **Album (A→Z)**, **Durée (croissante)** ou **Ordre d'ajout**. Le tri s'applique aussi aux Favoris, au bouton « Tout lire » et à la file lancée depuis la liste, et le critère choisi est mémorisé au redémarrage. L'en-tête « Bibliothèque » (titre, recherche, tri, bouton « Tout lire ») reste fixe pendant que la liste défile.
+- **Fenêtre épingle** : le bouton épingle de la barre supérieure réduit JetMusic à une petite carte compacte toujours au-dessus des autres fenêtres, n'affichant que la pochette du morceau en cours. Au survol de la souris, un HUD apparaît avec le titre, l'artiste, la progression, les commandes précédent / lecture-pause / suivant et un bouton pour revenir à la fenêtre principale (`Échap` referme aussi l'épingle). La carte se déplace en la faisant glisser ; la fenêtre principale est masquée pendant ce temps mais la lecture et l'état sont conservés.
 
 ## Nouveautés de la v3.0
 
@@ -51,20 +62,21 @@ Les versions antérieures restent disponibles dans la section [**Previous versio
 - **Paroles** : le bouton paroles du lecteur permanent remplace la zone « En cours de lecture » par un panneau de paroles centré, à la typographie du titre. JetMusic détecte d'abord les **paroles intégrées au fichier** (LRC/USLT, synchronisées ou statiques). Si elles sont synchronisées, il les affiche telles quelles ; si elles sont statiques, il cherche des **paroles synchronisées en ligne** via **LRCLIB** (sans clé) puis, en option, **Musixmatch**, et conserve les paroles intégrées si rien n'est trouvé. Les paroles synchronisées défilent automatiquement, la ligne active est mise en avant et un clic sur une ligne déplace la lecture. Un éditeur permet d'**ajouter ou modifier des paroles manuelles** au format LRC ou en texte simple, de les supprimer pour revenir aux paroles d'origine, et de relancer une recherche.
 - **Distribution GitHub** : la page [Releases](https://github.com/Ghostkingdoms/JetMusic/releases) expose la dernière version dans **Latest** et les paquets des versions antérieures dans **Previous versions**. Un workflow GitHub Actions (`.github/workflows/release.yml`) construit et publie automatiquement l'installateur Windows à chaque tag `v*` poussé, en le marquant comme « Latest ».
 
-## Fonctionnalités (v3.0)
+## Fonctionnalités (v3.1)
 
 - **Lecture locale uniquement** : MP3, M4A et AAC, plus FLAC, WAV, OGG et OPUS.
-- **Vue Lecture** : grande pochette, titre, artiste, album, barre de progression, fond dégradé dynamique tiré de la pochette — sans aucun bouton.
+- **Vue Lecture** : grande pochette, titre, artiste, album, barre de progression, fond dégradé dynamique tiré de la pochette — sans aucun bouton ; raccourcis clavier `Espace`, `←`/`→` (±5 s, maintien), `L` (paroles), `A` (aléatoire), `R` (répétition).
+- **Fenêtre épingle** : bouton épingle dans la barre supérieure, carte compacte toujours au-dessus affichant uniquement la pochette, HUD au survol (titre, artiste, progression, précédent / lecture-pause / suivant, retour), déplacement par glisser-déposer, fermeture par `Échap`.
 - **Barre de lecture permanente** : mini-lecteur en bas avec pochette, titre, artiste, progression, lecture/pause, morceau précédent/suivant, lecture aléatoire, répétition (désactivée / toute la file / un morceau), favori, **paroles**, volume et coupure du son.
-- **Bibliothèque** : ajout d'un dossier, glisser-déposer de fichiers ou de dossiers, recherche instantanée (titre, artiste, album, fichier), bouton « Tout lire », menu ⋮ par morceau.
-- **File d'attente** : file explicite réorganisable par glisser-déposer, ajout/retrait, « Suivant », « Tout lire », « Vider la file » ; repli sur l'ordre de la bibliothèque quand elle est vide.
+- **Bibliothèque** : ajout d'un dossier, glisser-déposer de fichiers ou de dossiers, recherche instantanée (titre, artiste, album, fichier), **tri** (Titre par défaut, Artiste, Album, Durée, Ordre d'ajout), en-tête fixe pendant le défilement, bouton « Tout lire », menu ⋮ par morceau.
+- **File d'attente** : file explicite réorganisable par glisser-déposer, ajout/retrait, « Suivant », « Tout lire », « Vider la file » ; repli sur l'ordre de la bibliothèque (trié) quand elle est vide.
 - **Paroles** : intégrées (synchronisées ou statiques), LRCLIB, Musixmatch en option, édition manuelle LRC/texte, re-recherche, mise en cache locale.
-- **Favoris** : vue dédiée, alimentée par le cœur des morceaux ou le menu ⋮ ; la lecture des favoris reste limitée aux favoris.
+- **Favoris** : vue dédiée, alimentée par le cœur des morceaux ou le menu ⋮, triée avec le même critère que la bibliothèque ; la lecture des favoris reste limitée aux favoris.
 - **Playlists** : création avec sélection de morceaux, mosaïque de pochettes, détail avec ajout/retrait de morceaux, renommage, suppression confirmée, lecture directe limitée à la playlist.
 - **Pochettes** : image intégrée aux fichiers en priorité, sinon image du dossier uniquement pour un album unique, mise en cache locale.
-- **Thème Material You** : palette tonale verte, bascule clair/sombre appliquée aussi au panneau de paroles, barre de titre native et icône de fenêtre synchronisées.
-- **Mémorisation** : volume, sourdine, aléatoire, répétition, favoris, playlists, **file d'attente**, thème, dernier morceau et position de lecture sont conservés au redémarrage.
-- **Raccourcis** : `Espace` met en lecture/pause (hors champ de saisie) ; les touches multimédias du système sont prises en charge via Media Session.
+- **Thème Material You** : palette tonale verte, bascule clair/sombre appliquée aussi au panneau de paroles, à la fenêtre épingle, à la barre de titre native et à l'icône de fenêtre synchronisées.
+- **Mémorisation** : volume, sourdine, aléatoire, répétition, favoris, playlists, **file d'attente**, **tri de la bibliothèque**, thème, dernier morceau et position de lecture sont conservés au redémarrage.
+- **Raccourcis** : raccourcis clavier de l'écran Lecture (`Espace`, `←`/`→`, `L`, `A`, `R`), `Espace` global hors champs de saisie et boutons sur les autres vues ; les touches multimédias du système sont prises en charge via Media Session.
 - **Sans lecture automatique au démarrage** : le dernier morceau est restauré en pause, à la position mémorisée.
 
 ## Prérequis
@@ -103,7 +115,7 @@ Au premier lancement, cliquez sur **Ajouter un dossier** ou glissez-déposez vos
 | `npm run typecheck` | Vérifie les types TypeScript du processus principal et du rendu. |
 | `npm run build` | Vérifie les types et compile dans `out/`. |
 | `npm run build:unpack` | Produit une version non empaquetée dans `dist/win-unpacked/`. |
-| `npm run build:win` | Génère l'installateur Windows (NSIS) dans `dist/` (`jetmusic-3.0.0-setup.exe`). |
+| `npm run build:win` | Génère l'installateur Windows (NSIS) dans `dist/` (`jetmusic-3.1.0-setup.exe`). |
 
 ## Publier une version
 
@@ -114,9 +126,9 @@ Le workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) se 
 3. il crée la release GitHub (ou met à jour la release existante) avec l'installateur, son `.blockmap` et `latest.yml`, et la marque **Latest**.
 
 ```bash
-npm version 3.1.0 --no-git-tag-version   # ou modifiez "version" dans package.json
-git commit -am "chore(release): v3.1.0"
-git tag v3.1.0
+npm version 3.2.0 --no-git-tag-version   # ou modifiez "version" dans package.json
+git commit -am "chore(release): v3.2.0"
+git tag v3.2.0
 git push origin main --follow-tags
 ```
 
@@ -130,19 +142,19 @@ build/                    Icône de l'application (icon.ico, icon.png, icon.svg)
 resources/                Icônes Note-jet sombre/clair (fenêtre et interface)
 src/
 ├─ main/                  Processus principal Electron
-│  ├─ index.ts            Fenêtre, protocole jetmusic:// (CORS, flux audio Range), IPC, icônes thémées
+│  ├─ index.ts            Fenêtre principale + fenêtre épingle, protocole jetmusic:// (CORS, flux audio Range), IPC, icônes thémées
 │  ├─ library.ts          Scan des dossiers, métadonnées, pochettes, migration v1 → v2
 │  └─ lyrics.ts           Paroles intégrées, LRCLIB/Musixmatch, parsing LRC, cache et paroles manuelles
-├─ preload/               Pont sécurisé window.api
+├─ preload/               Pont sécurisé window.api (dont IPC de l'épingle)
 ├─ renderer/              Interface React + MUI
 │  ├─ index.html
 │  └─ src/
-│     ├─ App.tsx          Coquille, glisser-déposer, raccourci Espace, notifications
+│     ├─ App.tsx          Coquille, glisser-déposer, raccourcis clavier (Espace, ←/→, L, A, R), notifications
 │     ├─ theme.ts         Jetons tonaux Material You et thème MUI
-│     ├─ state/           PlayerContext : état, lecture audio, file d'attente, paroles, playlists, persistance
-│     ├─ components/      NowPlaying, LyricsPanel, QueueView, TrackActionsMenu, PlaylistsView, Bibliothèque/Favoris, MiniPlayer, JetLogo, CoverArt…
+│     ├─ state/           PlayerContext : état, lecture audio, file d'attente, paroles, playlists, tri, état de l'épingle, persistance
+│     ├─ components/      NowPlaying, LyricsPanel, QueueView, TrackActionsMenu, PlaylistsView, Bibliothèque/Favoris (tri, en-tête fixe), MiniPlayer, TopBar, PinApp, JetLogo, CoverArt…
 │     └─ lib/             Formatage, typographie des paroles, extraction de palette des pochettes (coverPalette.ts)
-└─ shared/types.ts        Types partagés (Track, Playlist, Library, LyricsResult…)
+└─ shared/types.ts        Types partagés (Track, Playlist, Library, LyricsResult, LibrarySort, PinState…)
 ```
 
 ## Choix techniques
@@ -152,15 +164,19 @@ src/
 - **Fond dynamique** : dans le renderer, la pochette est redimensionnée en 40 × 40 sur un canvas puis regroupée en 4 clusters (k-means) pour extraire les couleurs dominantes ; le résultat est mis en cache par pochette et composé en dégradés adaptés au thème clair ou sombre. Le protocole `jetmusic://` est déclaré avec `corsEnabled` et renvoie `Access-Control-Allow-Origin: *` pour autoriser la lecture des pixels.
 - **Logo Note-jet** : symbole SVG intégré dans l'interface (`JetLogo.tsx`) avec palettes jour/nuit, et déclinaisons PNG/ICO générées depuis la même source pour la fenêtre et l'installateur.
 - **music-metadata** (ESM) est intégré au bundle du processus principal via `externalizeDeps.exclude` afin d'éviter les soucis de chargement ESM dans Electron. Il sert aussi à lire les paroles intégrées (`common.lyrics`, `lyricsToLrc`).
-- **File d'attente** : la file explicite est une liste d'identifiants persistée dans `localStorage`. Tant qu'elle est vide, la lecture suit l'ordre de la bibliothèque (comportement v2) ; une file qui reflète exactement la bibliothèque suit automatiquement les morceaux ajoutés. Le glisser-déposer HTML5 calcule la position d'insertion (avant/après la ligne survolée) puis convertit l'index après retrait du morceau déplacé.
+- **File d'attente** : la file explicite est une liste d'identifiants persistée dans `localStorage`. Tant qu'elle est vide, la lecture suit l'ordre de la bibliothèque (trié depuis la v3.1) ; une file qui reflète exactement la bibliothèque suit automatiquement les morceaux ajoutés. Le glisser-déposer HTML5 calcule la position d'insertion (avant/après la ligne survolée) puis convertit l'index après retrait du morceau déplacé.
 - **Paroles** : la résolution se fait dans le processus principal (pas de problème CORS) : paroles manuelles → cache → paroles intégrées synchronisées → recherche LRCLIB (API publique `lrclib.net`, sans clé, avec score titre/artiste/durée/album et priorité au synchronisé) → Musixmatch si une clé est fournie → paroles intégrées statiques conservées en dernier recours. Les résultats sont mis en cache et les paroles manuelles stockées dans `%APPDATA%\JetMusic\lyrics.json`.
 - **Lecture et protocole** : les fichiers ne sont jamais copiés. L'application expose un protocole privilégié `jetmusic://local/audio?path=…` (avec support HTTP `Range` / `206`) pour la lecture et le seek ; les pochettes passent par `jetmusic://local/cover?file=…`.
-- **Stockage** : `%APPDATA%\JetMusic\library.json` (version 2) pour la bibliothèque, `%APPDATA%\JetMusic\covers\` pour les pochettes extraites et `%APPDATA%\JetMusic\lyrics.json` pour les paroles manuelles et le cache des paroles. Les préférences d'interface, favoris, playlists et la file d'attente sont dans `localStorage` (`jetmusic:state:v1`).
-- **Sécurité** : `contextIsolation` activé, `nodeIntegration` désactivé, pont `window.api` minimal, CSP appliquée au build.
+- **Stockage** : `%APPDATA%\JetMusic\library.json` (version 2) pour la bibliothèque, `%APPDATA%\JetMusic\covers\` pour les pochettes extraites et `%APPDATA%\JetMusic\lyrics.json` pour les paroles manuelles et le cache des paroles. Les préférences d'interface (dont le tri `librarySort`), favoris, playlists et la file d'attente sont dans `localStorage` (`jetmusic:state:v1`).
+- **Tri de la bibliothèque** : comparaison locale avec `Intl.Collator('fr', { sensitivity: 'base', numeric: true })` (insensible à la casse et aux accents, chiffres naturels), départage par artiste puis nom de fichier ; un critère inconnu ou absent (état v3.0) revient à **Titre (A→Z)**. La liste défile dans sa propre zone (`overflow-y`) sous un en-tête figé.
+- **Fenêtre épingle** : `BrowserWindow` séparée, transparente, sans cadre, non redimensionnable, `alwaysOnTop: 'floating'`, `skipTaskbar`, de 192 × 192 px (carte de 164 px + marge de 14 px). Le rendu `?mode=pin` (`PinApp.tsx`) ne charge pas `PlayerProvider` : la fenêtre principale lui pousse un instantané `PinState` par IPC (`pin:state`) et reçoit ses commandes (`pin:command`). Le déplacement utilise un suivi du curseur système (`screen.getCursorScreenPoint`) plutôt qu'une zone `-webkit-app-region: drag`, qui sur Windows empêcherait le HUD au survol (`:hover`) de fonctionner ; le HUD est révélé en CSS par `.pin-root:hover` / `:focus-within`.
+- **Raccourcis clavier** : écoute globale `keydown`/`keyup` dans `App.tsx` ; `←`/`→` effectuent un saut immédiat de 5 s puis répètent après 350 ms (toutes les 150 ms) tant que la touche est maintenue ; les raccourcis de la vue Lecture sont neutralisés si le focus est dans un champ, un curseur (`role="slider"`) ou qu'un dialogue/menu/listbox est ouvert.
+- **Sécurité** : `contextIsolation` activé, `nodeIntegration` désactivé, pont `window.api` minimal, CSP appliquée au build, validation de l'expéditeur IPC pour les messages de l'épingle et de la fenêtre principale.
 - **Distribution** : releases GitHub créées par Actions sur tag `v*` (installateur NSIS + `.blockmap` + `latest.yml`), la plus récente marquée « Latest ».
 
 ## Mise à jour depuis les versions précédentes
 
+- **Depuis la v3.0** : aucune action manuelle. La bibliothèque est désormais triée par défaut par titre (A→Z) ; le tri choisi est ensuite mémorisé. La file d'attente, les paroles manuelles, les favoris, les playlists et les préférences sont conservés.
 - **Depuis la v2.0** : aucune action manuelle. Au premier lancement, la file d'attente est vide et la lecture reprend sur le dernier morceau en pause, à la position mémorisée, en suivant l'ordre de la bibliothèque. Le reste (favoris, playlists, thème, volume, pochettes) est conservé.
 - **Depuis la v0.1** : au premier lancement, la bibliothèque existante est réanalysée et passée en version 2. Les pochettes de dossier abusivement partagées entre plusieurs albums sont retirées, celles des dossiers à album unique sont conservées, et les fichiers de pochettes devenus inutiles sont supprimés.
 

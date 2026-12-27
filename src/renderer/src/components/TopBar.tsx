@@ -2,6 +2,7 @@ import { Box, Button, CircularProgress, IconButton, Tooltip, Typography, alpha, 
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded'
 import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded'
+import PushPinRoundedIcon from '@mui/icons-material/PushPinRounded'
 import { JetLogo } from './JetLogo'
 import { usePlayer } from '../state/PlayerContext'
 import { getTonal } from '../theme'
@@ -74,6 +75,21 @@ export function TopBar(): React.JSX.Element {
             ) : (
               <DarkModeRoundedIcon fontSize="small" />
             )}
+          </IconButton>
+        </Tooltip>
+        <Tooltip title="Réduire en épingle (mini-lecteur toujours visible)">
+          <IconButton
+            aria-label="Réduire en épingle"
+            onClick={() => window.api.enterPin()}
+            sx={{
+              width: 40,
+              height: 40,
+              bgcolor: t.surfaceHigh,
+              color: t.text,
+              '&:hover': { bgcolor: t.surfaceHighest }
+            }}
+          >
+            <PushPinRoundedIcon fontSize="small" />
           </IconButton>
         </Tooltip>
         <Button
