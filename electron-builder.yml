@@ -26,6 +26,8 @@ nsis:
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+  # Les mises à jour ne doivent jamais effacer la bibliothèque ni les favoris/playlists.
+  deleteAppDataOnUninstall: false
 mac:
   category: public.app-category.music
   target:

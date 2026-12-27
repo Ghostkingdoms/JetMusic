@@ -6,6 +6,15 @@ const api: JetMusicApi = {
   getLibrary: () => ipcRenderer.invoke('library:get'),
   addFolder: () => ipcRenderer.invoke('library:add-folder'),
   addPaths: (paths) => ipcRenderer.invoke('library:add-paths', paths),
+  removeFolder: (folder) => ipcRenderer.invoke('library:remove-folder', folder),
+  deleteTrack: (trackId) => ipcRenderer.invoke('library:delete-track', trackId),
+  getState: () => ipcRenderer.invoke('state:get'),
+  saveState: (state) => ipcRenderer.invoke('state:save', state),
+  saveStateSync: (state) => {
+    ipcRenderer.sendSync('state:save-sync', state)
+  },
+  exportBackup: (state) => ipcRenderer.invoke('backup:export', state),
+  importBackup: () => ipcRenderer.invoke('backup:import'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   getLyrics: (trackId, options) => ipcRenderer.invoke('lyrics:get', trackId, options),
   saveManualLyrics: (trackId, text) => ipcRenderer.invoke('lyrics:save-manual', trackId, text),

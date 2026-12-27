@@ -53,6 +53,50 @@ export interface AddResult {
   added: number
 }
 
+export interface RemoveFolderResult {
+  library: Library
+  removedTracks: number
+  removedIds: string[]
+}
+
+export interface DeleteTrackResult {
+  library: Library
+  removed: boolean
+  /** Vrai si le fichier audio a été supprimé du disque (faux s'il était déjà absent). */
+  fileDeleted: boolean
+}
+
+/** État persistant du lecteur (favoris, playlists, file, réglages). */
+export interface StoredPlayerState {
+  volume?: number
+  muted?: boolean
+  shuffle?: boolean
+  repeat?: RepeatMode
+  favorites?: string[]
+  theme?: ThemeMode
+  currentId?: string | null
+  position?: number
+  playlists?: Playlist[]
+  queue?: string[]
+  librarySort?: LibrarySort
+}
+
+export interface StateReadResult {
+  state: StoredPlayerState | null
+  /** Vrai si le fichier principal était manquant/corrompu et a été restauré depuis une sauvegarde. */
+  recovered: boolean
+}
+
+export interface BackupExportResult {
+  canceled: boolean
+  filePath?: string
+}
+
+export interface BackupImportResult {
+  canceled: boolean
+  library?: Library
+}
+
 export type LyricsSource = 'manual' | 'embedded' | 'lrclib' | 'musixmatch' | 'none'
 
 export interface LyricsLine {
@@ -76,6 +120,13 @@ export interface JetMusicApi {
   getLibrary: () => Promise<Library>
   addFolder: () => Promise<AddResult | null>
   addPaths: (paths: string[]) => Promise<AddResult>
+  removeFolder: (folder: string) => Promise<RemoveFolderResult>
+  deleteTrack: (trackId: string) => Promise<DeleteTrackResult>
+  getState: () => Promise<StateReadResult>
+  saveState: (state: StoredPlayerState) => Promise<void>
+  saveStateSync: (state: StoredPlayerState) => void
+  exportBackup: (state: StoredPlayerState) => Promise<BackupExportResult>
+  importBackup: () => Promise<BackupImportResult>
   getPathForFile: (file: File) => string
   setChromeTheme: (mode: ThemeMode) => Promise<void>
   getLyrics: (trackId: string, options?: { refresh?: boolean }) => Promise<LyricsResult>

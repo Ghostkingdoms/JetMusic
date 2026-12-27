@@ -3,6 +3,7 @@ import GraphicEqRoundedIcon from '@mui/icons-material/GraphicEqRounded'
 import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded'
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
+import FolderRoundedIcon from '@mui/icons-material/FolderRounded'
 import QueueMusicRoundedIcon from '@mui/icons-material/QueueMusicRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import { usePlayer, type View } from '../state/PlayerContext'
@@ -13,11 +14,12 @@ const NAV_ITEMS: { view: View; label: string; icon: React.JSX.Element }[] = [
   { view: 'library', label: 'Bibliothèque', icon: <LibraryMusicRoundedIcon /> },
   { view: 'favorites', label: 'Favoris', icon: <FavoriteBorderRoundedIcon /> },
   { view: 'queue', label: 'File d’attente', icon: <FormatListBulletedRoundedIcon /> },
-  { view: 'playlists', label: 'Playlists', icon: <QueueMusicRoundedIcon /> }
+  { view: 'playlists', label: 'Playlists', icon: <QueueMusicRoundedIcon /> },
+  { view: 'folders', label: 'Dossiers', icon: <FolderRoundedIcon /> }
 ]
 
 export function Sidebar(): React.JSX.Element {
-  const { view, setView, tracks, favorites, playlists, queue } = usePlayer()
+  const { view, setView, tracks, folders, favorites, playlists, queue } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
 
@@ -26,7 +28,8 @@ export function Sidebar(): React.JSX.Element {
     library: tracks.length,
     favorites: favorites.length,
     queue: queue.length,
-    playlists: playlists.length
+    playlists: playlists.length,
+    folders: folders.length
   }
 
   return (
@@ -106,37 +109,40 @@ export function Sidebar(): React.JSX.Element {
         )
       })}
 
-      <Box
-        sx={{
-          mt: 'auto',
-          p: 2,
-          borderRadius: '24px',
-          bgcolor: t.surface,
-          border: `1px solid ${t.outline}`
-        }}
-      >
+      {folders.length === 0 && tracks.length === 0 && (
         <Box
+          data-testid="add-music-guide"
           sx={{
-            width: 36,
-            height: 36,
-            borderRadius: '12px',
-            bgcolor: t.primaryContainer,
-            color: t.onPrimaryContainer,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            mb: 1.25
+            mt: 'auto',
+            p: 2,
+            borderRadius: '24px',
+            bgcolor: t.surface,
+            border: `1px solid ${t.outline}`
           }}
         >
-          <FolderOpenRoundedIcon sx={{ fontSize: 20 }} />
+          <Box
+            sx={{
+              width: 36,
+              height: 36,
+              borderRadius: '12px',
+              bgcolor: t.primaryContainer,
+              color: t.onPrimaryContainer,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mb: 1.25
+            }}
+          >
+            <FolderOpenRoundedIcon sx={{ fontSize: 20 }} />
+          </Box>
+          <Typography variant="body2" sx={{ fontWeight: 600, color: t.text, mb: 0.5 }}>
+            Ajoutez votre musique
+          </Typography>
+          <Typography variant="caption" sx={{ color: t.textVariant, lineHeight: 1.55, display: 'block' }}>
+            Glissez-déposez des dossiers ou des fichiers MP3, M4A et AAC dans la fenêtre.
+          </Typography>
         </Box>
-        <Typography variant="body2" sx={{ fontWeight: 600, color: t.text, mb: 0.5 }}>
-          Ajoutez votre musique
-        </Typography>
-        <Typography variant="caption" sx={{ color: t.textVariant, lineHeight: 1.55, display: 'block' }}>
-          Glissez-déposez des dossiers ou des fichiers MP3, M4A et AAC dans la fenêtre.
-        </Typography>
-      </Box>
+      )}
     </Box>
   )
 }

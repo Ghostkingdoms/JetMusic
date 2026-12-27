@@ -9,6 +9,7 @@ import { NowPlaying } from './components/NowPlaying'
 import { LibraryView } from './components/LibraryView'
 import { PlaylistsView } from './components/PlaylistsView'
 import { QueueView } from './components/QueueView'
+import { FoldersView } from './components/FoldersView'
 import { MiniPlayer } from './components/MiniPlayer'
 
 export default function App(): React.JSX.Element {
@@ -235,6 +236,7 @@ function AppShell(): React.JSX.Element {
           {view === 'favorites' && <LibraryView variant="favorites" />}
           {view === 'queue' && <QueueView />}
           {view === 'playlists' && <PlaylistsView />}
+          {view === 'folders' && <FoldersView />}
         </Box>
       </Box>
 

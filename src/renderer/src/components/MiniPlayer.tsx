@@ -1,4 +1,4 @@
-import { Box, IconButton, Slider, Tooltip, Typography, alpha, useTheme } from '@mui/material'
+import { Box, ButtonBase, IconButton, Slider, Tooltip, Typography, alpha, useTheme } from '@mui/material'
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded'
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded'
 import SkipNextRoundedIcon from '@mui/icons-material/SkipNextRounded'
@@ -81,7 +81,8 @@ export function MiniPlayer(): React.JSX.Element {
     isFavorite,
     toggleFavorite,
     lyricsOpen,
-    toggleLyrics
+    toggleLyrics,
+    setView
   } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
@@ -120,25 +121,52 @@ export function MiniPlayer(): React.JSX.Element {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
         {currentTrack ? (
           <>
-            <CoverArt coverFile={currentTrack.coverFile} size={52} radius={14} />
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography
-                variant="body2"
-                noWrap
-                title={currentTrack.title}
-                sx={{ fontWeight: 600, color: t.text, fontSize: 14 }}
-              >
-                {currentTrack.title}
-              </Typography>
-              <Typography
-                variant="caption"
-                noWrap
-                title={currentTrack.artist}
-                sx={{ display: 'block', color: t.textVariant }}
-              >
-                {currentTrack.artist}
-              </Typography>
-            </Box>
+            <ButtonBase
+              onClick={() => setView('now')}
+              aria-label={`Afficher l’écran Lecture pour ${currentTrack.title}`}
+              data-testid="mini-player-track"
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.5,
+                textAlign: 'left',
+                color: 'inherit',
+                borderRadius: '16px',
+                p: 0.5,
+                m: -0.5,
+                transition: 'background-color 120ms ease',
+                '&:hover': { bgcolor: alpha(t.text, 0.06) },
+                '&:hover .mini-player-track-title': {
+                  textDecoration: 'underline',
+                  textDecorationThickness: '1px',
+                  textUnderlineOffset: '3px'
+                },
+                '&:focus-visible': { outline: `2px solid ${t.primary}`, outlineOffset: 2 }
+              }}
+            >
+              <CoverArt coverFile={currentTrack.coverFile} size={52} radius={14} />
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography
+                  variant="body2"
+                  noWrap
+                  title={currentTrack.title}
+                  className="mini-player-track-title"
+                  sx={{ fontWeight: 600, color: t.text, fontSize: 14 }}
+                >
+                  {currentTrack.title}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  noWrap
+                  title={currentTrack.artist}
+                  sx={{ display: 'block', color: t.textVariant }}
+                >
+                  {currentTrack.artist}
+                </Typography>
+              </Box>
+            </ButtonBase>
             <MiniIconButton
               label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
               onClick={() => toggleFavorite(currentTrack.id)}

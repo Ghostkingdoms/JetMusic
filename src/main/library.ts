@@ -1,9 +1,16 @@
 import { app } from 'electron'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseFile, type ICommonTagsResult, type IFormat } from 'music-metadata'
-import type { AddResult, Library, Track } from '../shared/types'
+import type {
+  AddResult,
+  DeleteTrackResult,
+  Library,
+  RemoveFolderResult,
+  Track
+} from '../shared/types'
+import { ensureDailyBackup, readJsonWithRecovery, writeJsonWithBackup } from './storage'
 
 export const AUDIO_EXTENSIONS = new Set([
   '.mp3',
@@ -65,13 +72,11 @@ function trackId(filePath: string): string {
   return createHash('sha1').update(pathKey(filePath)).digest('hex').slice(0, 16)
 }
 
-function libraryFile(): string {
-  return join(app.getPath('userData'), 'library.json')
-}
-
 function coversDir(): string {
   return join(app.getPath('userData'), 'covers')
 }
+
+const LIBRARY_FILE = 'library.json'
 
 interface RawLibrary {
   exists: boolean
@@ -79,35 +84,93 @@ interface RawLibrary {
   library: Library
 }
 
+function isLibraryLike(value: unknown): value is Partial<Library> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const candidate = value as Partial<Library>
+  return Array.isArray(candidate.tracks) && Array.isArray(candidate.folders)
+}
+
+function sanitizeTrack(value: unknown): Track | null {
+  if (!value || typeof value !== 'object') return null
+  const candidate = value as Partial<Track>
+  if (typeof candidate.path !== 'string' || typeof candidate.id !== 'string') return null
+  if (!candidate.path.trim() || !candidate.id.trim()) return null
+  const filePath = resolve(candidate.path)
+  const fileName =
+    typeof candidate.fileName === 'string' && candidate.fileName.trim()
+      ? candidate.fileName
+      : basename(filePath)
+  const duration =
+    typeof candidate.duration === 'number' && Number.isFinite(candidate.duration) && candidate.duration > 0
+      ? candidate.duration
+      : 0
+  return {
+    id: candidate.id,
+    path: filePath,
+    fileName,
+    title: typeof candidate.title === 'string' && candidate.title.trim() ? candidate.title : basename(filePath, extname(filePath)),
+    artist: typeof candidate.artist === 'string' && candidate.artist.trim() ? candidate.artist : 'Artiste inconnu',
+    album: typeof candidate.album === 'string' ? candidate.album : '',
+    duration,
+    coverFile: typeof candidate.coverFile === 'string' && candidate.coverFile ? candidate.coverFile : null
+  }
+}
+
+/** Nettoie des données de bibliothèque importées (ou lues depuis le disque). */
+export function sanitizeLibrary(value: unknown): Library | null {
+  if (!isLibraryLike(value)) return null
+  const tracks = Array.isArray(value.tracks)
+    ? value.tracks.map(sanitizeTrack).filter((track): track is Track => track !== null)
+    : []
+  const folders = Array.isArray(value.folders)
+    ? [...new Set(value.folders.filter((folder): folder is string => typeof folder === 'string' && folder.trim() !== '').map((folder) => resolve(folder)))]
+    : []
+  const version = typeof value.version === 'number' ? value.version : 1
+  return { version, folders, tracks }
+}
+
 async function readLibraryFile(): Promise<RawLibrary> {
-  try {
-    const raw = await fs.readFile(libraryFile(), 'utf8')
-    const data = JSON.parse(raw) as Partial<Library>
-    const tracks = Array.isArray(data.tracks)
-      ? data.tracks.filter((t): t is Track => Boolean(t) && typeof t.path === 'string' && typeof t.id === 'string')
-      : []
-    const folders = Array.isArray(data.folders)
-      ? data.folders.filter((f): f is string => typeof f === 'string')
+  const read = readJsonWithRecovery(LIBRARY_FILE, isLibraryLike)
+  if (read.data) {
+    const candidates = read.data.tracks as unknown[]
+    const tracks = candidates.map(sanitizeTrack).filter((t): t is Track => t !== null)
+    const folders = Array.isArray(read.data.folders)
+      ? read.data.folders.filter((f): f is string => typeof f === 'string')
       : []
     // Les bibliothèques créées avant la v2.0 n'ont pas de champ `version`.
-    const version = typeof data.version === 'number' ? data.version : 1
+    const version = typeof read.data.version === 'number' ? read.data.version : 1
     return { exists: true, version, library: { version, folders, tracks } }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-      console.warn('[JetMusic] Bibliothèque illisible :', error)
-    }
-    return {
-      exists: false,
-      version: LIBRARY_VERSION,
-      library: { version: LIBRARY_VERSION, folders: [], tracks: [] }
-    }
+  }
+  return {
+    exists: false,
+    version: LIBRARY_VERSION,
+    library: { version: LIBRARY_VERSION, folders: [], tracks: [] }
   }
 }
 
 async function saveLibrary(library: Library): Promise<void> {
-  const file = libraryFile()
-  await fs.mkdir(dirname(file), { recursive: true })
-  await fs.writeFile(file, JSON.stringify({ ...library, version: LIBRARY_VERSION }, null, 2), 'utf8')
+  writeJsonWithBackup(
+    LIBRARY_FILE,
+    { ...library, version: LIBRARY_VERSION },
+    isLibraryLike
+  )
+}
+
+/** Remplace toute la bibliothèque (import d'une sauvegarde). */
+export async function replaceLibrary(library: Library): Promise<Library> {
+  const next: Library = {
+    version: LIBRARY_VERSION,
+    folders: library.folders,
+    tracks: library.tracks
+  }
+  await saveLibrary(next)
+  await cleanupOrphanCovers(next)
+  return next
+}
+
+/** Crée la copie de sécurité quotidienne de la bibliothèque au démarrage. */
+export function ensureLibraryBackup(): void {
+  ensureDailyBackup(LIBRARY_FILE, isLibraryLike)
 }
 
 function isAudioFile(filePath: string): boolean {
@@ -383,4 +446,64 @@ export async function addPathsToLibrary(inputPaths: string[]): Promise<AddResult
 
   if (changed) await saveLibrary(library)
   return { library, added: drafts.length }
+}
+
+/** Vrai si `filePath` se trouve dans `folder` (ou est ce dossier), sans piège de préfixe. */
+function isInsideFolder(filePath: string, folder: string): boolean {
+  const fileKey = pathKey(filePath)
+  const folderKey = pathKey(folder)
+  const prefix = folderKey.endsWith(sep) ? folderKey : `${folderKey}${sep}`
+  return fileKey === folderKey || fileKey.startsWith(prefix)
+}
+
+/** Retire un dossier de la bibliothèque et tous les morceaux qu'il contient (aucun fichier disque touché). */
+export async function removeFolderFromLibrary(folderPath: string): Promise<RemoveFolderResult> {
+  const library = await loadLibrary()
+  if (typeof folderPath !== 'string' || !folderPath.trim()) {
+    return { library, removedTracks: 0, removedIds: [] }
+  }
+  const targetKey = pathKey(folderPath)
+  const folderExists = library.folders.some((folder) => pathKey(folder) === targetKey)
+  if (!folderExists) return { library, removedTracks: 0, removedIds: [] }
+
+  const removedIds: string[] = []
+  const kept: Track[] = []
+  for (const track of library.tracks) {
+    if (isInsideFolder(track.path, folderPath)) removedIds.push(track.id)
+    else kept.push(track)
+  }
+
+  library.folders = library.folders.filter((folder) => pathKey(folder) !== targetKey)
+  library.tracks = kept
+  await saveLibrary(library)
+  await cleanupOrphanCovers(library)
+  return { library, removedTracks: removedIds.length, removedIds }
+}
+
+/** Supprime définitivement un morceau : fichier audio sur le disque + entrée de bibliothèque. */
+export async function deleteTrackPermanently(trackId: string): Promise<DeleteTrackResult> {
+  const library = await loadLibrary()
+  const track = typeof trackId === 'string' ? library.tracks.find((item) => item.id === trackId) : undefined
+  if (!track) return { library, removed: false, fileDeleted: false }
+
+  // Si plusieurs entrées pointent vers le même fichier, on ne l'efface qu'à la dernière.
+  const sharedWithOthers = library.tracks.some(
+    (item) => item.id !== track.id && pathKey(item.path) === pathKey(track.path)
+  )
+  let fileDeleted = false
+  if (!sharedWithOthers) {
+    try {
+      await fs.unlink(track.path)
+      fileDeleted = true
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code
+      if (code !== 'ENOENT') throw error
+      // Fichier déjà absent : on retire quand même l'entrée de la bibliothèque.
+    }
+  }
+
+  library.tracks = library.tracks.filter((item) => item.id !== trackId)
+  await saveLibrary(library)
+  await cleanupOrphanCovers(library)
+  return { library, removed: true, fileDeleted }
 }

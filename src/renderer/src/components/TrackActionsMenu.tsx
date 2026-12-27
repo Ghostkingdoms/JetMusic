@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -24,6 +25,7 @@ import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded
 import PlaylistAddRoundedIcon from '@mui/icons-material/PlaylistAddRounded'
 import SkipNextRoundedIcon from '@mui/icons-material/SkipNextRounded'
 import InfoRoundedIcon from '@mui/icons-material/InfoRounded'
+import DeleteForeverRoundedIcon from '@mui/icons-material/DeleteForeverRounded'
 import type { Track } from '../../../shared/types'
 import { usePlayer } from '../state/PlayerContext'
 import { formatTime } from '../lib/format'
@@ -74,22 +76,34 @@ function InfoRow({ label, value, selectable = false }: InfoRowProps): React.JSX.
   )
 }
 
+const DANGER = '#D93025'
+
 export function TrackActionsMenu({ track, queue }: TrackActionsMenuProps): React.JSX.Element {
   const {
     playFromStart,
     isFavorite,
     toggleFavorite,
     addToQueue,
-    playNext
+    playNext,
+    deleteTrack
   } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const open = Boolean(anchorEl)
   const favorite = isFavorite(track.id)
   const closeMenu = (): void => setAnchorEl(null)
+
+  const confirmDelete = async (): Promise<void> => {
+    setDeleting(true)
+    const ok = await deleteTrack(track.id)
+    if (ok) setDeleteOpen(false)
+    else setDeleting(false)
+  }
 
   return (
     <>
@@ -210,6 +224,29 @@ export function TrackActionsMenu({ track, queue }: TrackActionsMenuProps): React
           </ListItemIcon>
           <ListItemText primary="Infos" slotProps={{ primary: { sx: { fontSize: 14 } } }} />
         </MenuItem>
+
+        <Divider sx={{ my: 0.75, borderColor: t.outline }} />
+
+        <MenuItem
+          onClick={() => {
+            closeMenu()
+            setDeleteOpen(true)
+          }}
+          sx={{
+            borderRadius: '12px',
+            py: 1,
+            color: DANGER,
+            '&:hover': { bgcolor: alpha(DANGER, 0.1) }
+          }}
+        >
+          <ListItemIcon sx={{ minWidth: 32, color: DANGER }}>
+            <DeleteForeverRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText
+            primary="Supprimer définitivement"
+            slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 600 } } }}
+          />
+        </MenuItem>
       </Menu>
 
       <Dialog
@@ -252,6 +289,90 @@ export function TrackActionsMenu({ track, queue }: TrackActionsMenuProps): React
             Fermer
           </Button>
         </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={deleteOpen}
+        onClose={() => {
+          if (!deleting) setDeleteOpen(false)
+        }}
+        maxWidth="xs"
+        fullWidth
+        slotProps={{
+          paper: {
+            sx: {
+              borderRadius: '28px',
+              bgcolor: t.surface,
+              color: t.text,
+              border: `1px solid ${t.outline}`,
+              backgroundImage: 'none'
+            }
+          }
+        }}
+      >
+        <Box data-testid="delete-track-dialog">
+          <DialogTitle sx={{ pt: 3, pb: 1, px: 3 }}>
+            <Typography variant="overline" sx={{ color: DANGER, fontSize: 10.5 }}>
+              Suppression définitive
+            </Typography>
+            <Typography variant="h6" sx={{ fontWeight: 800, fontSize: 22, lineHeight: 1.25 }}>
+              Supprimer ce morceau ?
+            </Typography>
+          </DialogTitle>
+          <DialogContent sx={{ px: 3, pb: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, fontSize: 15 }}>
+              {track.title}
+            </Typography>
+            <Typography variant="caption" sx={{ display: 'block', color: t.textVariant, mt: 0.25 }}>
+              {track.artist}
+            </Typography>
+            <Box
+              sx={{
+                mt: 1.5,
+                p: 1.5,
+                borderRadius: '16px',
+                bgcolor: alpha(DANGER, 0.09),
+                border: `1px solid ${alpha(DANGER, 0.28)}`
+              }}
+            >
+              <Typography variant="body2" sx={{ color: DANGER, fontWeight: 600, lineHeight: 1.6 }}>
+                Le fichier audio sera supprimé définitivement de votre disque, ainsi que le morceau de
+                la bibliothèque, des favoris, des playlists et de la file d’attente. Cette action est
+                irréversible.
+              </Typography>
+              <Typography
+                variant="caption"
+                sx={{ display: 'block', mt: 1, color: t.textVariant, overflowWrap: 'anywhere', userSelect: 'text' }}
+              >
+                {track.path}
+              </Typography>
+            </Box>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5, pt: 1.5, gap: 0.5 }}>
+            <Button disabled={deleting} onClick={() => setDeleteOpen(false)}>
+              Annuler
+            </Button>
+            <Button
+              variant="contained"
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
+              startIcon={
+                deleting ? (
+                  <CircularProgress size={16} color="inherit" />
+                ) : (
+                  <DeleteForeverRoundedIcon />
+                )
+              }
+              sx={{
+                bgcolor: DANGER,
+                color: '#FFFFFF',
+                '&:hover': { bgcolor: DANGER, filter: 'brightness(1.08)' }
+              }}
+            >
+              Supprimer définitivement
+            </Button>
+          </DialogActions>
+        </Box>
       </Dialog>
     </>
   )

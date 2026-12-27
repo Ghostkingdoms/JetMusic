@@ -8,10 +8,20 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import type { AddResult, LibrarySort, PinState, Playlist, RepeatMode, ThemeMode, Track } from '../../../shared/types'
+import type {
+  AddResult,
+  Library,
+  LibrarySort,
+  PinState,
+  Playlist,
+  RepeatMode,
+  StoredPlayerState,
+  ThemeMode,
+  Track
+} from '../../../shared/types'
 import { audioUrl, coverUrl, shuffleArray } from '../lib/format'
 
-export type View = 'now' | 'library' | 'favorites' | 'queue' | 'playlists'
+export type View = 'now' | 'library' | 'favorites' | 'queue' | 'playlists' | 'folders'
 export type ToastSeverity = 'success' | 'info' | 'error'
 
 export interface ToastMessage {
@@ -28,6 +38,14 @@ interface PlayerContextValue {
   adding: boolean
   addFolder: () => Promise<void>
   addPaths: (paths: string[]) => Promise<void>
+  /** Retire un dossier de la bibliothèque (sans toucher aux fichiers du disque). */
+  removeFolder: (folder: string) => Promise<boolean>
+  /** Supprime définitivement un morceau (fichier audio inclus). */
+  deleteTrack: (trackId: string) => Promise<boolean>
+  /** Exporte bibliothèque + état dans un fichier JSON. */
+  exportBackup: () => Promise<boolean>
+  /** Importe une sauvegarde puis recharge l'interface. */
+  importBackup: () => Promise<boolean>
 
   // Lecture
   currentTrack: Track | null
@@ -97,19 +115,7 @@ interface PlayerContextValue {
   notify: (message: string, severity?: ToastSeverity) => void
 }
 
-interface StoredState {
-  volume?: number
-  muted?: boolean
-  shuffle?: boolean
-  repeat?: RepeatMode
-  favorites?: string[]
-  theme?: ThemeMode
-  currentId?: string | null
-  position?: number
-  playlists?: Playlist[]
-  queue?: string[]
-  librarySort?: LibrarySort
-}
+type StoredState = StoredPlayerState
 
 const STORAGE_KEY = 'jetmusic:state:v1'
 const REPEAT_ORDER: RepeatMode[] = ['off', 'all', 'one']
@@ -240,7 +246,10 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   const lyricsOpenRef = useRef(lyricsOpen)
   const shuffleQueueRef = useRef<string[]>([])
   const persistRef = useRef<() => void>(() => undefined)
+  const payloadBuilderRef = useRef<() => StoredState>(() => ({}))
   const hydratedRef = useRef(false)
+  /** Empêche l'écrasement de l'état importé avant le rechargement de la fenêtre. */
+  const suppressPersistRef = useRef(false)
   const handlersRef = useRef({
     onEnded: (): void => undefined,
     onError: (): void => undefined
@@ -816,6 +825,153 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     }
   }, [applyLibraryResult, notify])
 
+  // --- Retrait d'un dossier / suppression définitive d'un morceau ---
+  const syncAfterLibraryRemoval = useCallback(
+    (library: Library) => {
+      const previousIds = tracksRef.current.map((track) => track.id)
+      const nextIds = new Set(library.tracks.map((track) => track.id))
+
+      tracksRef.current = library.tracks
+      setTracks(library.tracks)
+      setFolders(library.folders)
+      setFavorites((previous) => {
+        const next = previous.filter((id) => nextIds.has(id))
+        return next.length === previous.length ? previous : next
+      })
+      setPlaylists((previous) =>
+        previous.map((playlist) => {
+          const trackIds = playlist.trackIds.filter((id) => nextIds.has(id))
+          return trackIds.length === playlist.trackIds.length ? playlist : { ...playlist, trackIds }
+        })
+      )
+      const followLibrary =
+        queueRef.current.length > 0 && sameIdOrder(queueRef.current, previousIds)
+      if (followLibrary) {
+        updateQueue(() => library.tracks.map((track) => track.id))
+      } else {
+        updateQueue((previous) => previous)
+      }
+
+      const currentRemoved = Boolean(currentIdRef.current && !nextIds.has(currentIdRef.current))
+      if (currentRemoved) {
+        const audio = audioRef.current
+        if (audio) {
+          audio.pause()
+          audio.removeAttribute('src')
+          audio.load()
+        }
+        currentIdRef.current = null
+        setCurrentId(null)
+        setCurrentTime(0)
+        setDuration(0)
+        durationRef.current = 0
+        pendingSeekRef.current = null
+        setIsPlaying(false)
+        if (library.tracks.length > 0) {
+          shuffleQueueRef.current = []
+          loadTrack(library.tracks[0], false, 0)
+        }
+      }
+    },
+    [loadTrack, updateQueue]
+  )
+
+  const removeFolder = useCallback(
+    async (folder: string): Promise<boolean> => {
+      try {
+        const result = await window.api.removeFolder(folder)
+        syncAfterLibraryRemoval(result.library)
+        notify(
+          result.removedTracks > 1
+            ? `Dossier retiré : ${result.removedTracks} morceaux retirés de la bibliothèque.`
+            : result.removedTracks === 1
+              ? 'Dossier retiré : 1 morceau retiré de la bibliothèque.'
+              : 'Dossier retiré de la bibliothèque.',
+          'success'
+        )
+        return true
+      } catch (error) {
+        console.error('[JetMusic] removeFolder', error)
+        notify('Impossible de retirer ce dossier.', 'error')
+        return false
+      }
+    },
+    [notify, syncAfterLibraryRemoval]
+  )
+
+  const deleteTrack = useCallback(
+    async (trackId: string): Promise<boolean> => {
+      const track = tracksRef.current.find((item) => item.id === trackId)
+      const audio = audioRef.current
+      const isCurrent = currentIdRef.current === trackId
+      // Sous Windows, le fichier en cours de lecture est verrouillé par le
+      // moteur audio : on libère le handle avant de demander sa suppression.
+      const resumeAt = audio && Number.isFinite(audio.currentTime) ? audio.currentTime : 0
+      const wasPlaying = audio ? !audio.paused : false
+      if (isCurrent && audio) {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+      }
+      try {
+        const result = await window.api.deleteTrack(trackId)
+        if (!result.removed) {
+          if (isCurrent && track) loadTrack(track, wasPlaying, resumeAt)
+          notify('Morceau introuvable dans la bibliothèque.', 'error')
+          return false
+        }
+        syncAfterLibraryRemoval(result.library)
+        notify(
+          track ? `« ${track.title} » supprimé définitivement.` : 'Morceau supprimé définitivement.',
+          'success'
+        )
+        return true
+      } catch (error) {
+        console.error('[JetMusic] deleteTrack', error)
+        if (isCurrent && track) loadTrack(track, wasPlaying, resumeAt)
+        notify(
+          track ? `Impossible de supprimer « ${track.title} ».` : 'Impossible de supprimer ce morceau.',
+          'error'
+        )
+        return false
+      }
+    },
+    [loadTrack, notify, syncAfterLibraryRemoval]
+  )
+
+  // --- Sauvegarde / restauration ---
+  const exportBackup = useCallback(async (): Promise<boolean> => {
+    try {
+      const result = await window.api.exportBackup(payloadBuilderRef.current())
+      if (result.canceled) return false
+      notify('Sauvegarde exportée.', 'success')
+      return true
+    } catch (error) {
+      console.error('[JetMusic] exportBackup', error)
+      notify('Impossible d’exporter la sauvegarde.', 'error')
+      return false
+    }
+  }, [notify])
+
+  const importBackup = useCallback(async (): Promise<boolean> => {
+    suppressPersistRef.current = true
+    try {
+      const result = await window.api.importBackup()
+      if (result.canceled) {
+        suppressPersistRef.current = false
+        return false
+      }
+      notify('Sauvegarde importée. Rechargement…', 'success')
+      window.setTimeout(() => window.location.reload(), 650)
+      return true
+    } catch (error) {
+      suppressPersistRef.current = false
+      console.error('[JetMusic] importBackup', error)
+      notify('Sauvegarde invalide ou illisible.', 'error')
+      return false
+    }
+  }, [notify])
+
   // --- Événements audio (branchés une seule fois) ---
   useEffect(() => {
     const audio = new Audio()
@@ -890,37 +1046,107 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   // --- Chargement initial de la bibliothèque ---
   useEffect(() => {
     let cancelled = false
-    window.api
-      .getLibrary()
-      .then((library) => {
+    const boot = async (): Promise<void> => {
+      // 1. État persistant : fichier principal state.json (avec sauvegardes),
+      //    sinon migration depuis l'ancien localStorage.
+      let saved: StoredState = initialRef.current ?? {}
+      try {
+        const mainState = await window.api.getState()
         if (cancelled) return
-        tracksRef.current = library.tracks
-        setTracks(library.tracks)
-        setFolders(library.folders)
+        if (mainState?.state) {
+          saved = mainState.state
+        } else {
+          await window.api.saveState(saved)
+        }
+      } catch (error) {
+        console.warn('[JetMusic] Lecture de l’état persistant impossible :', error)
+      }
+      if (cancelled) return
+
+      // 2. Bibliothèque (library.json, restauration automatique si besoin).
+      const library = await window.api.getLibrary()
+      if (cancelled) return
+      const knownIds = new Set(library.tracks.map((track) => track.id))
+
+      // 3. Réconciliation : on ignore les identifiants de morceaux disparus.
+      const restoredVolume = clamp(saved.volume ?? 0.8, 0, 1)
+      const restoredMuted = Boolean(saved.muted)
+      const restoredShuffle = Boolean(saved.shuffle)
+      const restoredRepeat: RepeatMode =
+        saved.repeat && REPEAT_ORDER.includes(saved.repeat) ? saved.repeat : 'off'
+      const restoredFavorites = Array.isArray(saved.favorites)
+        ? saved.favorites.filter((id): id is string => typeof id === 'string' && knownIds.has(id))
+        : []
+      const restoredTheme: ThemeMode = saved.theme === 'light' ? 'light' : 'dark'
+      const restoredPlaylists = sanitizePlaylists(saved.playlists).map((playlist) => ({
+        ...playlist,
+        trackIds: playlist.trackIds.filter((id) => knownIds.has(id))
+      }))
+      // File absente (première migration v2 → v3) : vide, donc repli sur l'ordre de la bibliothèque.
+      const restoredQueue = Array.isArray(saved.queue)
+        ? saved.queue.filter((id): id is string => typeof id === 'string' && knownIds.has(id))
+        : []
+      const restoredSort = sanitizeLibrarySort(saved.librarySort)
+
+      volumeRef.current = restoredVolume
+      mutedRef.current = restoredMuted
+      shuffleRef.current = restoredShuffle
+      repeatRef.current = restoredRepeat
+      queueRef.current = restoredQueue
+      tracksRef.current = library.tracks
+      const audio = audioRef.current
+      if (audio) {
+        audio.volume = restoredVolume
+        audio.muted = restoredMuted
+      }
+
+      setVolumeState(restoredVolume)
+      setMutedState(restoredMuted)
+      setShuffle(restoredShuffle)
+      setRepeat(restoredRepeat)
+      setFavorites(restoredFavorites)
+      setThemeMode(restoredTheme)
+      setPlaylists(restoredPlaylists)
+      setQueueState(restoredQueue)
+      setLibrarySortState(restoredSort)
+      setTracks(library.tracks)
+      setFolders(library.folders)
+      setLibraryLoaded(true)
+      const resume = saved.currentId ? library.tracks.find((track) => track.id === saved.currentId) : undefined
+      const target = resume ?? library.tracks[0]
+      if (target) {
+        loadTrack(target, false, resume ? Math.max(0, saved.position ?? 0) : 0)
+      }
+      hydratedRef.current = true
+      // Écrit immédiatement l'état réconcilié (identifiants orphelins retirés).
+      try {
+        void window.api
+          .saveState({
+            volume: restoredVolume,
+            muted: restoredMuted,
+            shuffle: restoredShuffle,
+            repeat: restoredRepeat,
+            favorites: restoredFavorites,
+            theme: restoredTheme,
+            currentId: resume?.id ?? target?.id ?? null,
+            position: resume ? Math.max(0, saved.position ?? 0) : 0,
+            playlists: restoredPlaylists,
+            queue: restoredQueue,
+            librarySort: restoredSort
+          })
+          .catch(() => undefined)
+      } catch {
+        // ignoré : le miroir localStorage prendra le relais.
+      }
+    }
+    boot().catch((error: unknown) => {
+      console.error('[JetMusic] Initialisation', error)
+      if (!cancelled) {
         setLibraryLoaded(true)
-        const saved = initialRef.current ?? {}
-        const knownIds = new Set(library.tracks.map((track) => track.id))
-        // File absente (première migration v2 → v3) : vide, donc repli sur l'ordre de la bibliothèque.
-        const restoredQueue = Array.isArray(saved.queue)
-          ? saved.queue.filter((id): id is string => typeof id === 'string' && knownIds.has(id))
-          : []
-        queueRef.current = restoredQueue
-        setQueueState(restoredQueue)
-        const resume = saved.currentId ? library.tracks.find((track) => track.id === saved.currentId) : undefined
-        const target = resume ?? library.tracks[0]
-        if (target) {
-          loadTrack(target, false, resume ? Math.max(0, saved.position ?? 0) : 0)
-        }
         hydratedRef.current = true
-      })
-      .catch((error: unknown) => {
-        console.error('[JetMusic] getLibrary', error)
-        if (!cancelled) {
-          setLibraryLoaded(true)
-          hydratedRef.current = true
-          notify('Impossible de charger la bibliothèque.', 'error')
-        }
-      })
+        notify('Impossible de charger la bibliothèque.', 'error')
+      }
+    })
     return () => {
       cancelled = true
     }
@@ -932,28 +1158,41 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   }, [tracks])
 
   // --- Persistance ---
+  payloadBuilderRef.current = () => {
+    const audio = audioRef.current
+    // Tant que les métadonnées du nouveau morceau ne sont pas chargées,
+    // c'est la position en attente qui fait foi.
+    const position = audio && audio.readyState > 0 ? audio.currentTime : (pendingSeekRef.current ?? currentTime)
+    return {
+      volume,
+      muted,
+      shuffle,
+      repeat,
+      favorites,
+      theme: themeMode,
+      currentId,
+      position: Number.isFinite(position) ? position : 0,
+      playlists,
+      queue,
+      librarySort
+    }
+  }
+
   persistRef.current = () => {
+    if (suppressPersistRef.current) return
+    const payload = payloadBuilderRef.current()
     try {
-      const audio = audioRef.current
-      // Tant que les métadonnées du nouveau morceau ne sont pas chargées,
-      // c'est la position en attente qui fait foi.
-      const position = audio && audio.readyState > 0 ? audio.currentTime : (pendingSeekRef.current ?? currentTime)
-      const payload: StoredState = {
-        volume,
-        muted,
-        shuffle,
-        repeat,
-        favorites,
-        theme: themeMode,
-        currentId,
-        position: Number.isFinite(position) ? position : 0,
-        playlists,
-        queue,
-        librarySort
-      }
+      // Miroir de compatibilité (et secours pour les versions antérieures).
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     } catch {
       // localStorage indisponible : on ignore.
+    }
+    try {
+      void window.api.saveState(payload).catch((error: unknown) => {
+        console.warn('[JetMusic] Enregistrement de l’état impossible :', error)
+      })
+    } catch {
+      // Pont IPC indisponible : le miroir localStorage reste à jour.
     }
   }
 
@@ -963,7 +1202,15 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   }, [volume, muted, shuffle, repeat, favorites, themeMode, currentId, playlists, queue, librarySort])
 
   useEffect(() => {
-    const onBeforeUnload = (): void => persistRef.current()
+    const onBeforeUnload = (): void => {
+      if (suppressPersistRef.current) return
+      persistRef.current()
+      try {
+        window.api.saveStateSync(payloadBuilderRef.current())
+      } catch {
+        // ignoré
+      }
+    }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
@@ -1091,6 +1338,10 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     adding,
     addFolder,
     addPaths,
+    removeFolder,
+    deleteTrack,
+    exportBackup,
+    importBackup,
     currentTrack,
     isPlaying,
     currentTime,

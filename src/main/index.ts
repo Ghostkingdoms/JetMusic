@@ -1,11 +1,41 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, screen, shell } from 'electron'
 import { createReadStream, promises as fs } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
-import { addPathsToLibrary, loadLibrary } from './library'
-import { clearManualLyrics, emptyLyrics, getLyricsForTrack, saveManualLyrics } from './lyrics'
-import type { PinCommand, PinState, ThemeMode } from '../shared/types'
+import {
+  addPathsToLibrary,
+  deleteTrackPermanently,
+  ensureLibraryBackup,
+  loadLibrary,
+  removeFolderFromLibrary,
+  replaceLibrary,
+  sanitizeLibrary
+} from './library'
+import {
+  clearManualLyrics,
+  emptyLyrics,
+  getLyricsForTrack,
+  pruneLyricsForTracks,
+  saveManualLyrics
+} from './lyrics'
+import {
+  dayStamp,
+  ensureDailyBackup,
+  isPlainObject,
+  readJsonWithRecovery,
+  writeJsonWithBackup
+} from './storage'
+import type {
+  BackupExportResult,
+  BackupImportResult,
+  Library,
+  PinCommand,
+  PinState,
+  RemoveFolderResult,
+  StoredPlayerState,
+  ThemeMode
+} from '../shared/types'
 
 const AUDIO_MIME: Record<string, string> = {
   '.mp3': 'audio/mpeg',
@@ -49,6 +79,15 @@ function themedIcon(mode: ThemeMode): Electron.NativeImage | null {
   } catch {
     return null
   }
+}
+
+// Profil de données isolé (tests E2E, profils multiples) : les données de
+// l'application ne doivent jamais toucher le vrai dossier %APPDATA%\JetMusic.
+const customUserData = process.env['JETMUSIC_USER_DATA']?.trim()
+if (customUserData) {
+  const userDataPath = resolve(customUserData)
+  app.setPath('userData', userDataPath)
+  app.setPath('sessionData', userDataPath)
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -140,12 +179,55 @@ function registerMediaProtocol(): void {
   })
 }
 
+const STATE_FILE = 'state.json'
+
+/**
+ * Chemins de dialogue simulés pour les tests E2E : uniquement honorés
+ * lorsque l'application tourne sur un profil isolé (JETMUSIC_USER_DATA).
+ */
+function e2eDialogPath(kind: 'save' | 'open'): string | null {
+  if (!process.env['JETMUSIC_USER_DATA']) return null
+  const value = process.env[kind === 'save' ? 'JETMUSIC_E2E_SAVE_PATH' : 'JETMUSIC_E2E_OPEN_PATH']
+  return value?.trim() || null
+}
+
+function readPlayerState(): { state: StoredPlayerState | null; recovered: boolean } {
+  const read = readJsonWithRecovery(STATE_FILE, isPlainObject)
+  return {
+    state: read.data ? (read.data as StoredPlayerState) : null,
+    recovered: Boolean(read.recoveredFrom)
+  }
+}
+
+function writePlayerState(state: unknown): void {
+  if (!isPlainObject(state)) return
+  writeJsonWithBackup(STATE_FILE, state, isPlainObject)
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle('library:get', () => loadLibrary())
 
   ipcMain.handle('library:add-paths', (_event, paths: unknown) => {
     const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : []
     return addPathsToLibrary(list)
+  })
+
+  ipcMain.handle('library:remove-folder', async (_event, folder: unknown): Promise<RemoveFolderResult> => {
+    if (typeof folder !== 'string') {
+      return { library: await loadLibrary(), removedTracks: 0, removedIds: [] }
+    }
+    const result = await removeFolderFromLibrary(folder)
+    if (result.removedIds.length > 0) await pruneLyricsForTracks(result.removedIds)
+    return result
+  })
+
+  ipcMain.handle('library:delete-track', async (_event, trackId: unknown) => {
+    if (typeof trackId !== 'string') {
+      return { library: await loadLibrary(), removed: false, fileDeleted: false }
+    }
+    const result = await deleteTrackPermanently(trackId)
+    if (result.removed) await pruneLyricsForTracks([trackId])
+    return result
   })
 
   ipcMain.handle('library:add-folder', async (event) => {
@@ -217,6 +299,93 @@ function registerIpcHandlers(): void {
       const pinCommand: PinCommand = command
       mainWindow.webContents.send('pin:command', pinCommand)
     }
+  })
+
+  ipcMain.handle('state:get', (event) => {
+    if (!fromMain(event)) return { state: null, recovered: false }
+    return readPlayerState()
+  })
+
+  ipcMain.handle('state:save', (event, state: unknown) => {
+    if (!fromMain(event) || !isPlainObject(state)) return
+    try {
+      writePlayerState(state)
+    } catch (error) {
+      console.warn('[JetMusic] Enregistrement de l’état impossible :', error)
+    }
+  })
+
+  ipcMain.on('state:save-sync', (event, state: unknown) => {
+    try {
+      if (fromMain(event) && isPlainObject(state)) writePlayerState(state)
+    } catch (error) {
+      console.warn('[JetMusic] Enregistrement synchrone de l’état impossible :', error)
+    }
+    event.returnValue = true
+  })
+
+  ipcMain.handle('backup:export', async (event, state: unknown): Promise<BackupExportResult> => {
+    if (!fromMain(event)) return { canceled: true }
+    const simulatedPath = e2eDialogPath('save')
+    let targetPath = simulatedPath
+    if (!targetPath) {
+      const window = BrowserWindow.fromWebContents(event.sender)
+      const options: Electron.SaveDialogOptions = {
+        title: 'Exporter la sauvegarde JetMusic',
+        defaultPath: `JetMusic-sauvegarde-${dayStamp()}.json`,
+        filters: [{ name: 'Sauvegarde JetMusic', extensions: ['json'] }]
+      }
+      const result = window
+        ? await dialog.showSaveDialog(window, options)
+        : await dialog.showSaveDialog(options)
+      if (result.canceled || !result.filePath) return { canceled: true }
+      targetPath = result.filePath
+    }
+    const library = await loadLibrary()
+    const savedState = isPlainObject(state) ? state : (readPlayerState().state ?? {})
+    const bundle = {
+      app: 'JetMusic',
+      formatVersion: 1,
+      exportedAt: new Date().toISOString(),
+      library,
+      state: savedState
+    }
+    await fs.writeFile(targetPath, JSON.stringify(bundle, null, 2), 'utf8')
+    return { canceled: false, filePath: targetPath }
+  })
+
+  ipcMain.handle('backup:import', async (event): Promise<BackupImportResult> => {
+    if (!fromMain(event)) return { canceled: true }
+    let sourcePath = e2eDialogPath('open')
+    if (!sourcePath) {
+      const window = BrowserWindow.fromWebContents(event.sender)
+      const options: Electron.OpenDialogOptions = {
+        title: 'Importer une sauvegarde JetMusic',
+        properties: ['openFile'],
+        filters: [{ name: 'Sauvegarde JetMusic', extensions: ['json'] }]
+      }
+      const result = window
+        ? await dialog.showOpenDialog(window, options)
+        : await dialog.showOpenDialog(options)
+      if (result.canceled || !result.filePaths.length) return { canceled: true }
+      sourcePath = result.filePaths[0]
+    }
+    const raw = await fs.readFile(sourcePath, 'utf8')
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw new Error('Fichier de sauvegarde illisible.')
+    }
+    if (!isPlainObject(parsed)) throw new Error('Format de sauvegarde invalide.')
+    const bundle = parsed as { library?: unknown; state?: unknown }
+    const library = sanitizeLibrary(bundle.library)
+    const state = isPlainObject(bundle.state) ? bundle.state : null
+    if (!library && !state) throw new Error('Aucune donnée JetMusic reconnue dans ce fichier.')
+    let nextLibrary: Library | undefined
+    if (library) nextLibrary = await replaceLibrary(library)
+    if (state) writePlayerState(state)
+    return { canceled: false, library: nextLibrary ?? (await loadLibrary()) }
   })
 
   ipcMain.handle('window:set-theme', (event, mode: unknown) => {
@@ -409,6 +578,12 @@ app.whenReady().then(() => {
 
   registerMediaProtocol()
   registerIpcHandlers()
+  try {
+    ensureLibraryBackup()
+    ensureDailyBackup(STATE_FILE, isPlainObject)
+  } catch (error) {
+    console.warn('[JetMusic] Sauvegardes quotidiennes impossibles :', error)
+  }
   createWindow()
 
   app.on('activate', () => {

@@ -6,7 +6,7 @@ import type { LyricsLine, LyricsResult, Track } from '../shared/types'
 import { loadLibrary } from './library'
 
 const LRCLIB_BASE = 'https://lrclib.net/api'
-const USER_AGENT = 'JetMusic/3.0.0 (https://github.com/Ghostkingdoms/JetMusic)'
+const USER_AGENT = 'JetMusic/3.2.0 (https://github.com/Ghostkingdoms/JetMusic)'
 const FETCH_TIMEOUT_MS = 7000
 
 interface ParsedLyrics {
@@ -508,4 +508,27 @@ export async function clearManualLyrics(trackId: string): Promise<LyricsResult> 
   delete store.cache[trackId]
   await saveStore(store)
   return getLyricsForTrack(trackId, false)
+}
+
+/** Oublie les paroles manuelles et le cache des morceaux supprimés de la bibliothèque. */
+export async function pruneLyricsForTracks(trackIds: string[]): Promise<void> {
+  const ids = new Set(trackIds.filter((id) => typeof id === 'string' && id))
+  if (ids.size === 0) return
+  try {
+    const store = await loadStore()
+    let changed = false
+    for (const id of ids) {
+      if (id in store.manual) {
+        delete store.manual[id]
+        changed = true
+      }
+      if (id in store.cache) {
+        delete store.cache[id]
+        changed = true
+      }
+    }
+    if (changed) await saveStore(store)
+  } catch (error) {
+    console.warn('[JetMusic] Nettoyage des paroles impossible :', error)
+  }
 }
