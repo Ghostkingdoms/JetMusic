@@ -19,9 +19,11 @@ interface TrackRowProps {
   queue?: string[]
   /** Affiche une action « Retirer de la playlist » à la place du cœur. */
   onRemove?: () => void
+  /** Met brièvement le morceau en évidence (cible du bouton « Aller au morceau en cours »). */
+  highlighted?: boolean
 }
 
-export function TrackRow({ track, index, queue, onRemove }: TrackRowProps): React.JSX.Element {
+export function TrackRow({ track, index, queue, onRemove, highlighted = false }: TrackRowProps): React.JSX.Element {
   const { currentTrack, isPlaying, playTrack, isFavorite, toggleFavorite } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
@@ -37,12 +39,19 @@ export function TrackRow({ track, index, queue, onRemove }: TrackRowProps): Reac
     <Box
       component="li"
       className="track-row"
+      data-track-id={track.id}
+      data-highlighted={highlighted ? 'true' : undefined}
       sx={{
         display: 'flex',
         alignItems: 'center',
         pr: 1.5,
-        transition: 'background-color 120ms ease',
-        bgcolor: isCurrent ? alpha(t.primary, theme.palette.mode === 'dark' ? 0.1 : 0.12) : 'transparent',
+        transition: 'background-color 500ms ease, box-shadow 500ms ease',
+        bgcolor: isCurrent
+          ? alpha(t.primary, theme.palette.mode === 'dark' ? 0.1 : 0.12)
+          : highlighted
+            ? alpha(t.primary, theme.palette.mode === 'dark' ? 0.16 : 0.18)
+            : 'transparent',
+        boxShadow: highlighted ? `inset 3px 0 0 ${t.primary}` : 'none',
         '& + &': { borderTop: `1px solid ${alpha(t.text, 0.06)}` },
         '&:hover': {
           bgcolor: isCurrent ? alpha(t.primary, 0.16) : alpha(t.text, 0.05),

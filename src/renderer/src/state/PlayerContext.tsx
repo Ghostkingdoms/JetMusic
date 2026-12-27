@@ -36,8 +36,11 @@ interface PlayerContextValue {
   folders: string[]
   libraryLoaded: boolean
   adding: boolean
+  refreshing: boolean
   addFolder: () => Promise<void>
   addPaths: (paths: string[]) => Promise<void>
+  /** Réanalyse les dossiers ajoutés pour détecter les nouveaux morceaux. */
+  refreshLibrary: () => Promise<void>
   /** Retire un dossier de la bibliothèque (sans toucher aux fichiers du disque). */
   removeFolder: (folder: string) => Promise<boolean>
   /** Supprime définitivement un morceau (fichier audio inclus). */
@@ -217,6 +220,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
   const [folders, setFolders] = useState<string[]>([])
   const [libraryLoaded, setLibraryLoaded] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
 
   // --- Lecture ---
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -825,6 +829,19 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     }
   }, [applyLibraryResult, notify])
 
+  const refreshLibrary = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      const result = await window.api.refreshLibrary()
+      applyLibraryResult(result)
+    } catch (error) {
+      console.error('[JetMusic] refreshLibrary', error)
+      notify('Impossible d’actualiser la bibliothèque.', 'error')
+    } finally {
+      setRefreshing(false)
+    }
+  }, [applyLibraryResult, notify])
+
   // --- Retrait d'un dossier / suppression définitive d'un morceau ---
   const syncAfterLibraryRemoval = useCallback(
     (library: Library) => {
@@ -1336,8 +1353,10 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.JSX
     folders,
     libraryLoaded,
     adding,
+    refreshing,
     addFolder,
     addPaths,
+    refreshLibrary,
     removeFolder,
     deleteTrack,
     exportBackup,

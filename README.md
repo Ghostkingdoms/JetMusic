@@ -1,6 +1,6 @@
 # JetMusic
 
-**Version 3.2.0**
+**Version 3.2.1**
 
 Lecteur de musique local pour ordinateur, à l'esthétique **Material You** (verte, claire/sombre) et inspiré des interfaces de streaming modernes. Application de bureau **Electron + React + TypeScript**, pensée pour Windows d'abord, avec une déclinaison Android prévue plus tard.
 
@@ -36,10 +36,10 @@ Lecteur de musique local pour ordinateur, à l'esthétique **Material You** (ver
 
 ## Télécharger
 
-### Dernière version — v3.2.0
+### Dernière version — v3.2.1
 
 - [**Dernière version (Latest)**](https://github.com/Ghostkingdoms/JetMusic/releases/latest) : la page « Latest » de GitHub Releases pointe toujours vers la version la plus récente.
-- Installateur Windows : [**jetmusic-3.2.0-setup.exe**](https://github.com/Ghostkingdoms/JetMusic/releases/latest/download/jetmusic-3.2.0-setup.exe)
+- Installateur Windows : [**jetmusic-3.2.1-setup.exe**](https://github.com/Ghostkingdoms/JetMusic/releases/latest/download/jetmusic-3.2.1-setup.exe)
 
 ### Versions précédentes
 
@@ -47,12 +47,18 @@ Les versions antérieures restent disponibles dans la section [**Previous versio
 
 | Version | Statut | Installateur Windows |
 | --- | --- | --- |
-| **v3.2.0** | **Latest** — stockage robuste et sauvegardes, onglet Dossiers, suppression définitive | [jetmusic-3.2.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.2.0/jetmusic-3.2.0-setup.exe) |
+| **v3.2.1** | **Latest** — actualisation de la bibliothèque, bouton cible vers le morceau en cours | [jetmusic-3.2.1-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.2.1/jetmusic-3.2.1-setup.exe) |
+| v3.2.0 | Version précédente — stockage robuste et sauvegardes, onglet Dossiers, suppression définitive | [jetmusic-3.2.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.2.0/jetmusic-3.2.0-setup.exe) |
 | v3.1.0 | Version précédente — raccourcis Lecture, tri de la bibliothèque, fenêtre épingle | [jetmusic-3.1.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.1.0/jetmusic-3.1.0-setup.exe) |
 | v3.0.0 | Version précédente — file d'attente, paroles, menu morceau | [jetmusic-3.0.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v3.0.0/jetmusic-3.0.0-setup.exe) |
 | v2.0.0 | Version précédente — logo Note-jet, fond dynamique, playlists | [jetmusic-2.0.0-setup.exe](https://github.com/Ghostkingdoms/JetMusic/releases/download/v2.0.0/jetmusic-2.0.0-setup.exe) |
 
 > JetMusic n'étant pas signé par un certificat commercial, Windows SmartScreen peut afficher un avertissement au premier lancement de l'installateur (« Informations complémentaires » → « Exécuter quand même »).
+
+## Nouveautés de la v3.2.1
+
+- **Actualiser la bibliothèque sans redémarrer** : l'en-tête de la Bibliothèque propose un bouton **Actualiser** (icône en forme de flèche circulaire). Il réanalyse tous les dossiers déjà ajoutés et intègre les nouveaux fichiers audio trouvés, sans perdre les favoris, playlists, pochettes ni la file d'attente. Une notification indique le nombre de morceaux ajoutés ou signale qu'aucun nouveau morceau n'a été trouvé ; relancer l'actualisation ne crée pas de doublon.
+- **Revenir au morceau en cours** : un bouton **Cible** (icône de localisation) dans l'en-tête de la Bibliothèque fait défiler la liste jusqu'au morceau en cours de lecture. Si une recherche le masque, elle est effacée automatiquement ; la ligne ciblée est mise en évidence un court instant. Le bouton est désactivé lorsqu'aucun morceau n'est chargé.
 
 ## Nouveautés de la v3.2
 
@@ -76,13 +82,13 @@ Les versions antérieures restent disponibles dans la section [**Previous versio
 - **Paroles** : le bouton paroles du lecteur permanent remplace la zone « En cours de lecture » par un panneau de paroles centré, à la typographie du titre. JetMusic détecte d'abord les **paroles intégrées au fichier** (LRC/USLT, synchronisées ou statiques). Si elles sont synchronisées, il les affiche telles quelles ; si elles sont statiques, il cherche des **paroles synchronisées en ligne** via **LRCLIB** (sans clé) puis, en option, **Musixmatch**, et conserve les paroles intégrées si rien n'est trouvé. Les paroles synchronisées défilent automatiquement, la ligne active est mise en avant et un clic sur une ligne déplace la lecture. Un éditeur permet d'**ajouter ou modifier des paroles manuelles** au format LRC ou en texte simple, de les supprimer pour revenir aux paroles d'origine, et de relancer une recherche.
 - **Distribution GitHub** : la page [Releases](https://github.com/Ghostkingdoms/JetMusic/releases) expose la dernière version dans **Latest** et les paquets des versions antérieures dans **Previous versions**. Un workflow GitHub Actions (`.github/workflows/release.yml`) construit et publie automatiquement l'installateur Windows à chaque tag `v*` poussé, en le marquant comme « Latest ».
 
-## Fonctionnalités (v3.2)
+## Fonctionnalités (v3.2.1)
 
 - **Lecture locale uniquement** : MP3, M4A et AAC, plus FLAC, WAV, OGG et OPUS.
 - **Vue Lecture** : grande pochette, titre, artiste, album, barre de progression, fond dégradé dynamique tiré de la pochette — sans aucun bouton ; raccourcis clavier `Espace`, `←`/`→` (±5 s, maintien), `L` (paroles), `A` (aléatoire), `R` (répétition).
 - **Fenêtre épingle** : bouton épingle dans la barre supérieure, carte compacte toujours au-dessus affichant uniquement la pochette, HUD au survol (titre, artiste, progression, précédent / lecture-pause / suivant, retour), déplacement par glisser-déposer, fermeture par `Échap`.
 - **Barre de lecture permanente** : mini-lecteur en bas avec pochette, titre, artiste (cliquables pour revenir à **Lecture**), progression, lecture/pause, morceau précédent/suivant, lecture aléatoire, répétition (désactivée / toute la file / un morceau), favori, **paroles**, volume et coupure du son.
-- **Bibliothèque** : ajout d'un dossier, glisser-déposer de fichiers ou de dossiers, recherche instantanée (titre, artiste, album, fichier), **tri** (Titre par défaut, Artiste, Album, Durée, Ordre d'ajout), en-tête fixe pendant le défilement, bouton « Tout lire », menu ⋮ par morceau (dont **Supprimer définitivement**).
+- **Bibliothèque** : ajout d'un dossier, glisser-déposer de fichiers ou de dossiers, **actualisation** des dossiers ajoutés sans redémarrage, recherche instantanée (titre, artiste, album, fichier), **tri** (Titre par défaut, Artiste, Album, Durée, Ordre d'ajout), bouton **Cible** pour rejoindre le morceau en cours, en-tête fixe pendant le défilement, bouton « Tout lire », menu ⋮ par morceau (dont **Supprimer définitivement**).
 - **Dossiers** : liste des dossiers sources avec chemin et nombre de morceaux, ajout, retrait sans suppression des fichiers, et carte **Sauvegarde** (export/import JSON).
 - **File d'attente** : file explicite réorganisable par glisser-déposer, ajout/retrait, « Suivant », « Tout lire », « Vider la file » ; repli sur l'ordre de la bibliothèque (trié) quand elle est vide.
 - **Paroles** : intégrées (synchronisées ou statiques), LRCLIB, Musixmatch en option, édition manuelle LRC/texte, re-recherche, mise en cache locale.
@@ -130,7 +136,7 @@ Au premier lancement, cliquez sur **Ajouter un dossier** ou glissez-déposez vos
 | `npm run typecheck` | Vérifie les types TypeScript du processus principal et du rendu. |
 | `npm run build` | Vérifie les types et compile dans `out/`. |
 | `npm run build:unpack` | Produit une version non empaquetée dans `dist/win-unpacked/`. |
-| `npm run build:win` | Génère l'installateur Windows (NSIS) dans `dist/` (`jetmusic-3.2.0-setup.exe`). |
+| `npm run build:win` | Génère l'installateur Windows (NSIS) dans `dist/` (`jetmusic-3.2.1-setup.exe`). |
 
 Pour lancer JetMusic avec un profil de données isolé (tests, essais sans toucher aux données réelles) : définissez la variable d'environnement `JETMUSIC_USER_DATA` avec un chemin de dossier avant le lancement.
 
@@ -143,9 +149,9 @@ Le workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) se 
 3. il crée la release GitHub (ou met à jour la release existante) avec l'installateur, son `.blockmap` et `latest.yml`, et la marque **Latest**.
 
 ```bash
-npm version 3.2.0 --no-git-tag-version   # ou modifiez "version" dans package.json
-git commit -am "chore(release): v3.2.0"
-git tag v3.2.0
+npm version 3.2.1 --no-git-tag-version   # ou modifiez "version" dans package.json
+git commit -am "chore(release): v3.2.1"
+git tag v3.2.1
 git push origin main --follow-tags
 ```
 

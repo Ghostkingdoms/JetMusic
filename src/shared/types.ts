@@ -120,6 +120,7 @@ export interface JetMusicApi {
   getLibrary: () => Promise<Library>
   addFolder: () => Promise<AddResult | null>
   addPaths: (paths: string[]) => Promise<AddResult>
+  refreshLibrary: () => Promise<AddResult>
   removeFolder: (folder: string) => Promise<RemoveFolderResult>
   deleteTrack: (trackId: string) => Promise<DeleteTrackResult>
   getState: () => Promise<StateReadResult>

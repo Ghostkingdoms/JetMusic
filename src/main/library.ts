@@ -448,6 +448,13 @@ export async function addPathsToLibrary(inputPaths: string[]): Promise<AddResult
   return { library, added: drafts.length }
 }
 
+/** Réanalyse les dossiers déjà ajoutés pour détecter les nouveaux fichiers audio. */
+export async function refreshLibrary(): Promise<AddResult> {
+  const library = await loadLibrary()
+  if (library.folders.length === 0) return { library, added: 0 }
+  return addPathsToLibrary(library.folders)
+}
+
 /** Vrai si `filePath` se trouve dans `folder` (ou est ce dossier), sans piège de préfixe. */
 function isInsideFolder(filePath: string, folder: string): boolean {
   const fileKey = pathKey(filePath)

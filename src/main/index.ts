@@ -8,6 +8,7 @@ import {
   deleteTrackPermanently,
   ensureLibraryBackup,
   loadLibrary,
+  refreshLibrary,
   removeFolderFromLibrary,
   replaceLibrary,
   sanitizeLibrary
@@ -211,6 +212,8 @@ function registerIpcHandlers(): void {
     const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : []
     return addPathsToLibrary(list)
   })
+
+  ipcMain.handle('library:refresh', () => refreshLibrary())
 
   ipcMain.handle('library:remove-folder', async (_event, folder: unknown): Promise<RemoveFolderResult> => {
     if (typeof folder !== 'string') {

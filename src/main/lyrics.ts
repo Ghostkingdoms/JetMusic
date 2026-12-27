@@ -6,7 +6,7 @@ import type { LyricsLine, LyricsResult, Track } from '../shared/types'
 import { loadLibrary } from './library'
 
 const LRCLIB_BASE = 'https://lrclib.net/api'
-const USER_AGENT = 'JetMusic/3.2.0 (https://github.com/Ghostkingdoms/JetMusic)'
+const USER_AGENT = 'JetMusic/3.2.1 (https://github.com/Ghostkingdoms/JetMusic)'
 const FETCH_TIMEOUT_MS = 7000
 
 interface ParsedLyrics {

@@ -6,6 +6,7 @@ const api: JetMusicApi = {
   getLibrary: () => ipcRenderer.invoke('library:get'),
   addFolder: () => ipcRenderer.invoke('library:add-folder'),
   addPaths: (paths) => ipcRenderer.invoke('library:add-paths', paths),
+  refreshLibrary: () => ipcRenderer.invoke('library:refresh'),
   removeFolder: (folder) => ipcRenderer.invoke('library:remove-folder', folder),
   deleteTrack: (trackId) => ipcRenderer.invoke('library:delete-track', trackId),
   getState: () => ipcRenderer.invoke('state:get'),

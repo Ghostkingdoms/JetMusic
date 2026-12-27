@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Button,
@@ -7,6 +7,7 @@ import {
   InputBase,
   MenuItem,
   Select,
+  Tooltip,
   Typography,
   alpha,
   useTheme
@@ -19,6 +20,8 @@ import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded'
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
 import SortRoundedIcon from '@mui/icons-material/SortRounded'
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
+import MyLocationRoundedIcon from '@mui/icons-material/MyLocationRounded'
 import { TrackRow } from './TrackRow'
 import { usePlayer } from '../state/PlayerContext'
 import { formatTotalDuration, pluralize } from '../lib/format'
@@ -157,10 +160,24 @@ function EmptyList({ variant, hasQuery, t }: EmptyListProps): React.JSX.Element 
 }
 
 export function LibraryView({ variant }: { variant: Variant }): React.JSX.Element {
-  const { tracks, favorites, playFromStart, librarySort, setLibrarySort } = usePlayer()
+  const {
+    tracks,
+    favorites,
+    currentTrack,
+    adding,
+    refreshing,
+    refreshLibrary,
+    playFromStart,
+    librarySort,
+    setLibrarySort
+  } = usePlayer()
   const theme = useTheme()
   const t = getTonal(theme)
   const [query, setQuery] = useState('')
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
+  const [scrollTargetId, setScrollTargetId] = useState<string | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const highlightTimerRef = useRef<number | null>(null)
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites])
   const source = useMemo(
@@ -186,8 +203,53 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
     [visible]
   )
 
+  // Fait défiler la liste jusqu'au morceau ciblé dès qu'il est visible
+  // (après effacement éventuel de la recherche).
+  useEffect(() => {
+    if (!scrollTargetId) return
+    const row = scrollRef.current?.querySelector<HTMLElement>(
+      `[data-track-id="${CSS.escape(scrollTargetId)}"]`
+    )
+    if (!row) return
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setScrollTargetId(null)
+  }, [scrollTargetId, visible])
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current)
+    }
+  }, [])
+
+  const locateCurrentTrack = (): void => {
+    if (!currentTrack) return
+    if (query) setQuery('')
+    setScrollTargetId(currentTrack.id)
+    setHighlightedId(currentTrack.id)
+    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedId(null)
+      highlightTimerRef.current = null
+    }, 2400)
+  }
+
   const title = variant === 'library' ? 'Bibliothèque' : 'Favoris'
   const overline = variant === 'library' ? 'Votre collection' : 'Vos coups de cœur'
+  const roundActionSx = {
+    width: 42,
+    height: 42,
+    bgcolor: t.surface,
+    border: `1px solid ${t.outline}`,
+    color: t.text,
+    '&:hover': {
+      bgcolor: alpha(t.primary, 0.12),
+      borderColor: alpha(t.primary, 0.5)
+    },
+    '&.Mui-disabled': {
+      color: alpha(t.textVariant, 0.55),
+      borderColor: alpha(t.outline, 0.6)
+    }
+  }
 
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -319,6 +381,46 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
               ))}
             </Select>
           </Box>
+          {variant === 'library' && (
+            <>
+              <Tooltip
+                title={
+                  currentTrack
+                    ? `Aller au morceau en cours : ${currentTrack.title}`
+                    : 'Aucun morceau en cours de lecture'
+                }
+              >
+                <span>
+                  <IconButton
+                    data-testid="locate-current"
+                    aria-label="Aller au morceau en cours"
+                    disabled={!currentTrack}
+                    onClick={locateCurrentTrack}
+                    sx={roundActionSx}
+                  >
+                    <MyLocationRoundedIcon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title="Rechercher les nouveaux morceaux dans les dossiers ajoutés">
+                <span>
+                  <IconButton
+                    data-testid="refresh-library"
+                    aria-label="Actualiser la bibliothèque"
+                    disabled={refreshing || adding}
+                    onClick={() => void refreshLibrary()}
+                    sx={roundActionSx}
+                  >
+                    {refreshing ? (
+                      <CircularProgress size={18} color="inherit" />
+                    ) : (
+                      <RefreshRoundedIcon fontSize="small" />
+                    )}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            </>
+          )}
           <Button
             variant="contained"
             disabled={!visible.length}
@@ -335,6 +437,7 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
       </Box>
 
       <Box
+        ref={scrollRef}
         data-testid="library-scroll"
         sx={{
           flex: 1,
@@ -355,7 +458,13 @@ export function LibraryView({ variant }: { variant: Variant }): React.JSX.Elemen
           >
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
               {visible.map((track, index) => (
-                <TrackRow key={track.id} track={track} index={index} queue={visibleIds} />
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  index={index}
+                  queue={visibleIds}
+                  highlighted={highlightedId === track.id}
+                />
               ))}
             </Box>
           </Box>
